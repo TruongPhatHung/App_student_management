@@ -41,12 +41,11 @@ const CourseSchema = new mongoose.Schema({
     trim: true,
     default: '',
   },
-  // ⚠️ THIẾU: Danh sách ID ngành áp dụng
-  departmentIds: {
-    type: [mongoose.Schema.Types.ObjectId],
-    ref: 'Department',
-    default: [],
-  },
+ departmentIds: [{
+  type: mongoose.Schema.Types.ObjectId,
+  ref: 'Department',
+}],
+
 }, {
   timestamps: true,
 });

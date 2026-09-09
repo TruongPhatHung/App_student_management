@@ -2,6 +2,8 @@
 import { API_URL } from '@/config/api';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { createContext, useContext, useEffect, useState } from 'react';
+export type UserRole = 'student' | 'lecturer' | 'admin';
+
 
 // Cập nhật interface User với đầy đủ các trường từ CSDL
 interface User {
@@ -9,9 +11,10 @@ interface User {
   username?: string;
   fullName?: string;
   studentId?: string;
+  lecturerId?: string;
   email?: string;
   phone?: string;
-  role?: string;
+  role: UserRole;
   avatar?: string;
   // Thông tin học vấn
   faculty?: string;
@@ -109,13 +112,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [token, setToken] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
 
-/**
- * Hàm lấy thông tin user đầy đủ từ API - ĐÃ SỬA CHUẨN HÓA
- * Lấy đầy đủ thông tin hồ sơ người dùng từ API.
- *
- * @param {string} userId Mã người dùng.
- * @returns {Promise<User | null>}
- */
+  /**
+   * Hàm lấy thông tin user đầy đủ từ API - ĐÃ SỬA CHUẨN HÓA
+   * Lấy đầy đủ thông tin hồ sơ người dùng từ API.
+   *
+   * @param {string} userId Mã người dùng.
+   * @returns {Promise<User | null>}
+   */
   const fetchFullUserProfile = async (userId: string): Promise<User | null> => {
     try {
       const token = await AsyncStorage.getItem('token');
@@ -132,11 +135,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           'Content-Type': 'application/json',
         },
       });
-      
+
       if (response.ok) {
         const data = await response.json();
         console.log('✅ Profile fetched successfully via /students/:id');
-        
+
         // Trả về dữ liệu sinh viên (tùy thuộc vào cách Backend của bạn bọc dữ liệu trả về)
         // Thông thường sẽ là data.data, data.student hoặc chính là data
         return data.data || data.student || data.user || data;
@@ -152,6 +155,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return null;
     }
   };
+  const fetchLecturerProfile = async (): Promise<User | null> => {
+    try {
+      const token = await AsyncStorage.getItem('token');
+      if (!token) return null;
+
+      const response = await fetch(`${API_URL}/auth/me`, {
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+      });
+
+      if (!response.ok) return null;
+      const data = await response.json();
+      return data.user || null;
+    } catch (error) {
+      console.warn('Fetch lecturer profile failed:', error);
+      return null;
+    }
+  };
 
   useEffect(() => {
     const loadUser = async () => {
@@ -159,26 +182,31 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setIsLoading(true);
         const savedUser = await AsyncStorage.getItem('user');
         const savedToken = await AsyncStorage.getItem('token');
-        
+
         if (savedToken) {
           setToken(savedToken);
         }
-        
+
         if (savedUser) {
           const parsedUser = JSON.parse(savedUser);
           setUser(parsedUser);
-          
-          // Only fetch full profile if user is NOT an admin
-          // or if we have a valid userId
-          if (parsedUser.role !== 'admin' && (parsedUser.id || parsedUser._id)) {
-            const userId = parsedUser.id || parsedUser._id;
+
+          const userId = parsedUser.id || parsedUser._id;
+
+          if (parsedUser.role === 'student' && userId) {
             const fullProfile = await fetchFullUserProfile(userId);
             if (fullProfile) {
-              setUser(fullProfile);
-              await AsyncStorage.setItem('user', JSON.stringify(fullProfile));
+              const merged = { ...parsedUser, ...fullProfile };
+              setUser(merged);
+              await AsyncStorage.setItem('user', JSON.stringify(merged));
             }
-          } else if (parsedUser.role === 'admin') {
-            console.log('ℹ️ Admin user - skipping profile fetch');
+          } else if (parsedUser.role === 'lecturer') {
+            const profile = await fetchLecturerProfile();
+            if (profile) {
+              const merged = { ...parsedUser, ...profile };
+              setUser(merged);
+              await AsyncStorage.setItem('user', JSON.stringify(merged));
+            }
           }
         }
       } catch (error) {
@@ -219,24 +247,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
 
       let loggedUser: User = data.user;
-      
+
       // Store token first
       if (data.token) {
         await AsyncStorage.setItem('token', data.token);
         setToken(data.token);
       }
-      
+
       // Only fetch full profile for non-admin users
-      if (loggedUser.role !== 'admin' && (loggedUser.id || loggedUser._id)) {
-        const userId = loggedUser.id || loggedUser._id;
-        const fullProfile = await fetchFullUserProfile(userId);
-        if (fullProfile) {
-          loggedUser = { ...loggedUser, ...fullProfile };
-        }
-      } else if (loggedUser.role === 'admin') {
-        console.log('ℹ️ Admin user logged in - skipping profile fetch');
+      if (loggedUser.role === 'student' && (loggedUser.id || loggedUser._id)) {
+        const fullProfile = await fetchFullUserProfile(loggedUser.id || loggedUser._id);
+        if (fullProfile) loggedUser = { ...loggedUser, ...fullProfile };
+      } else if (loggedUser.role === 'lecturer') {
+        const profile = await fetchLecturerProfile();
+        if (profile) loggedUser = { ...loggedUser, ...profile };
       }
-      
       await AsyncStorage.setItem('user', JSON.stringify(loggedUser));
       setUser(loggedUser);
       return loggedUser;
@@ -288,13 +313,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
  */
   const refreshUser = async () => {
     if (!user) return;
-    
+
     // Skip refresh for admin users
-    if (user.role === 'admin') {
-      console.log('ℹ️ Admin user - skipping refresh');
+    if (user.role !== 'student') {
+      console.log('ℹ️ Không phải sinh viên - bỏ qua refresh hồ sơ');
       return;
     }
-    
+
     if (user.id || user._id) {
       try {
         setIsLoading(true);

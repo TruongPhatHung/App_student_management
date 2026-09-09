@@ -3,10 +3,17 @@
   "compilerOptions": {
     "strict": true,
     "paths": {
-      "@/*": ["./src/*"],
-      "@/assets/*": ["./assets/*"]
+      "@/*": [
+        "./src/*"
+      ],
+      "@/assets/*": [
+        "./assets/*"
+      ]
     },
-    "typeRoots": ["./src/types", "./node_modules/@types"]
+    "typeRoots": [
+      "./src/types",
+      "./node_modules/@types"
+    ]
   },
   "include": [
     "**/*.ts",
@@ -14,6 +21,8 @@
     ".expo/types/**/*.ts",
     "expo-env.d.ts",
     "src/app/index.jsx",
-    "src/types/**/*.d.ts"
-, "src/app/tabs/HomeScreen.jsx"  ]
+    "src/types/**/*.d.ts",
+    "src/app/tabs/HomeScreen.jsx",
+    "nativewind-env.d.ts"
+  ]
 }

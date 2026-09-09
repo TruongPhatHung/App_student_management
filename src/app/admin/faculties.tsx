@@ -2,9 +2,11 @@
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router } from 'expo-router';
+import AppHeader from '../../components/AppHeader';
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, Modal, RefreshControl, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { ActivityIndicator } from 'react-native-paper';
+import { confirmAction, goBackOr, notify } from '../../utils/confirm';
 import { styles } from '../../a_styles/style_faculties';
 import { API_URL } from '../../config/api';
 
@@ -112,37 +114,34 @@ export default function FacultiesScreen() {
     }
   };
 
-  const handleDeleteFaculty = (faculty: Faculty) => {
-    const hasDepartments = departments.some(d => d.facultyId === faculty._id);
-    if (hasDepartments) {
-      Alert.alert('Không thể xóa', 'Khoa này đang có ngành. Vui lòng xóa ngành trước.');
-      return;
+const handleDeleteFaculty = async (faculty: Faculty) => {
+  const hasDepartments = departments.some(d => d.facultyId === faculty._id);
+  if (hasDepartments) {
+    await notify('Không thể xóa', 'Khoa này đang có ngành. Vui lòng xóa ngành trước.');
+    return;
+  }
+
+  const ok = await confirmAction('Xác nhận', `Xóa khoa "${faculty.name}"?`, 'Xóa');
+  if (!ok) return;
+
+  try {
+    const token = await AsyncStorage.getItem('token');
+    const response = await fetch(`${API_URL}/faculties/${faculty._id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const data = await response.json();
+
+    if (data.success) {
+      await notify('Thành công', 'Xóa khoa thành công');
+      fetchData();
+    } else {
+      await notify('Lỗi', data.message || 'Không thể xóa khoa');
     }
-    Alert.alert('Xác nhận', `Xóa khoa "${faculty.name}"?`, [
-      { text: 'Hủy', style: 'cancel' },
-      {
-        text: 'Xóa', style: 'destructive',
-        onPress: async () => {
-          try {
-            const token = await AsyncStorage.getItem('token');
-            const response = await fetch(`${API_URL}/faculties/${faculty._id}`, {
-              method: 'DELETE',
-              headers: { Authorization: `Bearer ${token}` },
-            });
-            const data = await response.json();
-            if (data.success) {
-              Alert.alert('Thành công', 'Xóa khoa thành công');
-              fetchData();
-            } else {
-              Alert.alert('Lỗi', data.message);
-            }
-          } catch (error) {
-            Alert.alert('Lỗi', 'Không thể kết nối đến server');
-          }
-        },
-      },
-    ]);
-  };
+  } catch (error) {
+    await notify('Lỗi', 'Không thể kết nối đến server');
+  }
+};
 
   // ============= DEPARTMENT CRUD =============
   const handleSaveDepartment = async () => {
@@ -176,32 +175,28 @@ export default function FacultiesScreen() {
     }
   };
 
-  const handleDeleteDepartment = (dept: Department) => {
-    Alert.alert('Xác nhận', `Xóa ngành "${dept.name}"?`, [
-      { text: 'Hủy', style: 'cancel' },
-      {
-        text: 'Xóa', style: 'destructive',
-        onPress: async () => {
-          try {
-            const token = await AsyncStorage.getItem('token');
-            const response = await fetch(`${API_URL}/departments/${dept._id}`, {
-              method: 'DELETE',
-              headers: { Authorization: `Bearer ${token}` },
-            });
-            const data = await response.json();
-            if (data.success) {
-              Alert.alert('Thành công', 'Xóa ngành thành công');
-              fetchData();
-            } else {
-              Alert.alert('Lỗi', data.message);
-            }
-          } catch (error) {
-            Alert.alert('Lỗi', 'Không thể kết nối đến server');
-          }
-        },
-      },
-    ]);
-  };
+  const handleDeleteDepartment = async (dept: Department) => {
+  const ok = await confirmAction('Xác nhận', `Xóa ngành "${dept.name}"?`, 'Xóa');
+  if (!ok) return;
+
+  try {
+    const token = await AsyncStorage.getItem('token');
+    const response = await fetch(`${API_URL}/departments/${dept._id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const data = await response.json();
+
+    if (data.success) {
+      await notify('Thành công', 'Xóa ngành thành công');
+      fetchData();
+    } else {
+      await notify('Lỗi', data.message || 'Không thể xóa ngành');
+    }
+  } catch (error) {
+    await notify('Lỗi', 'Không thể kết nối đến server');
+  }
+};
 
   if (loading) {
     return (
@@ -214,18 +209,16 @@ export default function FacultiesScreen() {
 
   return (
     <View style={styles.container}>
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
-          <Ionicons name="arrow-back" size={28} color="#ffffff" />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>Quản lý Khoa & Ngành</Text>
-        <TouchableOpacity
-          onPress={() => { resetFacultyForm(); setFacultyModal(true); }}
-          style={styles.addFacultyButton}
-        >
-          <Ionicons name="add-circle" size={24} color="#4A90E2" />
-        </TouchableOpacity>
-      </View>
+   <AppHeader
+  title="Quản lý Khoa & Ngành"
+  backFallback="/admin/dashboard"
+  actions={[
+    {
+      icon: 'add-circle',
+      onPress: () => { resetFacultyForm(); setFacultyModal(true); },
+    },
+  ]}
+/>
 
       <ScrollView
         style={styles.body}

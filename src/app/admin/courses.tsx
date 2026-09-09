@@ -2,9 +2,11 @@
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router } from 'expo-router';
+import AppHeader from '../../components/AppHeader';
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, Modal, RefreshControl, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { ActivityIndicator, Chip } from 'react-native-paper';
+import { confirmAction, goBackOr, notify } from '../../utils/confirm';
 import { styles } from '../../a_styles/style_courses';
 import { API_URL } from '../../config/api';
 import { upsertAttendanceSession, type AttendanceSession } from '../../utils/attendanceStorage';
@@ -147,7 +149,7 @@ export default function CoursesScreen() {
         const deptIds = departments
           .filter(d => d.facultyId === faculty._id)
           .map(d => d._id);
-        
+
         filtered = filtered.filter(c => {
           // Kiểm tra nếu môn học thuộc khoa này (department là tên khoa)
           if (c.department === faculty.name) return true;
@@ -162,8 +164,8 @@ export default function CoursesScreen() {
 
     // Lọc theo ngành (facultyId là _id của Department)
     if (filters.facultyId) {
-      filtered = filtered.filter(c => 
-        c.departmentIds && c.departmentIds.length > 0 && 
+      filtered = filtered.filter(c =>
+        c.departmentIds && c.departmentIds.length > 0 &&
         c.departmentIds.includes(filters.facultyId)
       );
     }
@@ -193,13 +195,13 @@ export default function CoursesScreen() {
 
   // Reset forms
   const resetCourseForm = () => {
-    setCourseCode(''); 
-    setCourseName(''); 
+    setCourseCode('');
+    setCourseName('');
     setCredits('');
-    setDepartment(''); 
-    setDescription(''); 
+    setDepartment('');
+    setDescription('');
     setSemester('');
-    setCourseYear(''); 
+    setCourseYear('');
     setSelectedDepartments([]);
     setEditingCourse(null);
   };
@@ -234,7 +236,7 @@ export default function CoursesScreen() {
 
     try {
       const token = await AsyncStorage.getItem('token');
-      
+
       const courseData = {
         courseCode: courseCode.trim(),
         courseName: courseName.trim(),
@@ -274,31 +276,27 @@ export default function CoursesScreen() {
     }
   };
 
-  const handleDeleteCourse = (course: Course) => {
-    Alert.alert('Xác nhận', `Xóa "${course.courseName}"?`, [
-      { text: 'Hủy', style: 'cancel' },
-      {
-        text: 'Xóa', style: 'destructive',
-        onPress: async () => {
-          try {
-            const token = await AsyncStorage.getItem('token');
-            const response = await fetch(`${API_URL}/courses/${course._id}`, {
-              method: 'DELETE',
-              headers: { Authorization: `Bearer ${token}` },
-            });
-            const data = await response.json();
-            if (data.success) {
-              Alert.alert('Thành công', 'Xóa thành công');
-              fetchData();
-            } else {
-              Alert.alert('Lỗi', data.message);
-            }
-          } catch (error) {
-            Alert.alert('Lỗi', 'Không thể kết nối đến server');
-          }
-        },
-      },
-    ]);
+  const handleDeleteCourse = async (course: Course) => {
+    const ok = await confirmAction('Xác nhận', `Xóa "${course.courseName}"?`, 'Xóa');
+    if (!ok) return;
+
+    try {
+      const token = await AsyncStorage.getItem('token');
+      const response = await fetch(`${API_URL}/courses/${course._id}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await response.json();
+
+      if (data.success) {
+        await notify('Thành công', 'Xóa môn học thành công');
+        fetchData();
+      } else {
+        await notify('Lỗi', data.message || 'Không thể xóa môn học');
+      }
+    } catch (error) {
+      await notify('Lỗi', 'Không thể kết nối đến server');
+    }
   };
 
   // Toggle department selection
@@ -327,21 +325,20 @@ export default function CoursesScreen() {
 
   return (
     <View style={styles.container}>
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
-          <Ionicons name="arrow-back" size={28} color="#ffffff" />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>Quản lý Môn học</Text>
-        <View style={styles.headerActions}>
-          <TouchableOpacity onPress={() => setShowFilters(!showFilters)} style={styles.filterButton}>
-            <Ionicons name="filter" size={24} color="#4A90E2" />
-          </TouchableOpacity>
-          <TouchableOpacity onPress={() => { resetCourseForm(); setModalVisible(true); }} style={styles.addButton}>
-            <Ionicons name="add-circle" size={28} color="#4A90E2" />
-          </TouchableOpacity>
-        </View>
-      </View>
-
+      <AppHeader
+        title="Quản lý Môn học"
+        backFallback="/admin/dashboard"
+        actions={[
+          {
+            icon: showFilters ? 'filter' : 'filter-outline',
+            onPress: () => setShowFilters(!showFilters),
+          },
+          {
+            icon: 'add-circle',
+            onPress: () => { resetCourseForm(); setModalVisible(true); },
+          },
+        ]}
+      />
       {/* Filter Section */}
       {showFilters && (
         <View style={styles.filterContainer}>
@@ -545,7 +542,7 @@ export default function CoursesScreen() {
               <TextInput style={styles.input} placeholder="Mã môn học *" value={courseCode} onChangeText={setCourseCode} />
               <TextInput style={[styles.input, { marginTop: 12 }]} placeholder="Tên môn học *" value={courseName} onChangeText={setCourseName} />
               <TextInput style={[styles.input, { marginTop: 12 }]} placeholder="Số tín chỉ *" value={credits} onChangeText={setCredits} keyboardType="numeric" />
-              
+
               {/* Khoa Select */}
               <View style={styles.formGroup}>
                 <Text style={styles.formLabel}>Khoa/Bộ môn quản lý</Text>
@@ -596,8 +593,8 @@ export default function CoursesScreen() {
                     const faculty = faculties.find(f => f.name === department);
                     return faculty ? d.facultyId === faculty._id : true;
                   }).length === 0 && (
-                    <Text style={styles.noDeptText}>Chưa có ngành trong khoa này</Text>
-                  )}
+                      <Text style={styles.noDeptText}>Chưa có ngành trong khoa này</Text>
+                    )}
                 </ScrollView>
               </View>
 
@@ -635,13 +632,13 @@ export default function CoursesScreen() {
                 </View>
               </View>
 
-              <TextInput 
-                style={[styles.input, styles.textArea, { marginTop: 12 }]} 
-                placeholder="Mô tả" 
-                value={description} 
-                onChangeText={setDescription} 
-                multiline 
-                numberOfLines={3} 
+              <TextInput
+                style={[styles.input, styles.textArea, { marginTop: 12 }]}
+                placeholder="Mô tả"
+                value={description}
+                onChangeText={setDescription}
+                multiline
+                numberOfLines={3}
               />
             </ScrollView>
             <View style={styles.modalFooter}>

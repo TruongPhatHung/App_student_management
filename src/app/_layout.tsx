@@ -1,5 +1,6 @@
 import React, { useMemo } from 'react';
 import { Stack } from 'expo-router';
+import '../global.css';
 import {
   Provider as PaperProvider,
   MD3LightTheme,

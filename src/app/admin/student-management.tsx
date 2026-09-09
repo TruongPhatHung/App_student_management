@@ -2,6 +2,8 @@
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router } from 'expo-router';
+import AppHeader from '../../components/AppHeader';
+import { confirmAction, goBackOr, notify } from '../../utils/confirm';
 import { useEffect, useMemo, useState } from 'react';
 import {
     Alert,
@@ -389,46 +391,40 @@ export default function StudentManagementScreen() {
         }
     };
 
-    const handleDeleteStudent = (student: Student) => {
-        Alert.alert(
-            'Xác nhận xóa',
-            `Bạn có chắc muốn xóa sinh viên "${student.fullName}"?`,
-            [
-                { text: 'Hủy', style: 'cancel' },
-                {
-                    text: 'Xóa',
-                    style: 'destructive',
-                    onPress: async () => {
-                        const token = await AsyncStorage.getItem('token');
-                        if (!token) {
-                            Alert.alert('Lỗi', 'Vui lòng đăng nhập lại');
-                            router.replace('/login');
-                            return;
-                        }
+   const handleDeleteStudent = async (student: Student) => {
+    const ok = await confirmAction(
+        'Xác nhận xóa',
+        `Bạn có chắc muốn xóa sinh viên "${student.fullName}"?`,
+        'Xóa'
+    );
+    if (!ok) return;
 
-                        try {
-                            const response = await fetch(`${API_URL}/students/${student._id}`, {
-                                method: 'DELETE',
-                                headers: { Authorization: `Bearer ${token}` },
-                            });
+    const token = await AsyncStorage.getItem('token');
+    if (!token) {
+        await notify('Lỗi', 'Vui lòng đăng nhập lại');
+        router.replace('/login');
+        return;
+    }
 
-                            const data = await response.json();
-                            if (data.success) {
-                                Alert.alert('Thành công', 'Xóa sinh viên thành công');
-                                loadStudents();
-                                loadClasses();
-                            } else {
-                                Alert.alert('Thất bại', data.message || 'Không thể xóa');
-                            }
-                        } catch (error) {
-                            console.error('Delete student error:', error);
-                            Alert.alert('Lỗi', 'Không thể kết nối đến server');
-                        }
-                    },
-                },
-            ]
-        );
-    };
+    try {
+        const response = await fetch(`${API_URL}/students/${student._id}`, {
+            method: 'DELETE',
+            headers: { Authorization: `Bearer ${token}` },
+        });
+
+        const data = await response.json();
+        if (data.success) {
+            await notify('Thành công', 'Xóa sinh viên thành công');
+            loadStudents();
+            loadClasses();
+        } else {
+            await notify('Thất bại', data.message || 'Không thể xóa');
+        }
+    } catch (error) {
+        console.error('Delete student error:', error);
+        await notify('Lỗi', 'Không thể kết nối đến server');
+    }
+};
 
     const handleApproveRequest = async (request: UpdateRequest) => {
         const token = await AsyncStorage.getItem('token');
@@ -509,15 +505,16 @@ export default function StudentManagementScreen() {
     return (
         <View style={styles.container}>
             {/* Header */}
-            <View style={styles.header}>
-                <TouchableOpacity onPress={handleBack} style={styles.backButton}>
-                    <Ionicons name="arrow-back" size={28} color="#ffffff" />
-                </TouchableOpacity>
-                <Text style={styles.headerTitle}>Quản lý sinh viên</Text>
-                <TouchableOpacity onPress={() => router.push('/admin/create-student')}>
-                    <Ionicons name="add-circle" size={28} color="#007AFF" />
-                </TouchableOpacity>
-            </View>
+            <AppHeader
+  title="Quản lý sinh viên"
+  backFallback="/admin/dashboard"
+  actions={[
+    {
+      icon: 'add-circle',
+      onPress: () => router.push('/admin/create-student' as any),
+    },
+  ]}
+/>
 
             {/* Thống kê */}
             <View style={styles.statsContainer}>

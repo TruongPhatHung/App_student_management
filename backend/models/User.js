@@ -52,10 +52,17 @@ const userSchema = new mongoose.Schema({
     select: false
   },
   role: {
-    type: String,
-    enum: ['student', 'admin'],
-    default: 'student'
-  },
+  type: String,
+  enum: ['student', 'lecturer', 'admin'],
+  default: 'student'
+},
+lecturerId: {              // mã giảng viên
+  type: String,
+  unique: true,
+  sparse: true,
+  trim: true,
+  uppercase: true
+},
   avatar: {
     type: String,
     default: null
@@ -201,6 +208,10 @@ userSchema.pre('save', async function () {
     throw error;
   }
 });
+
+userSchema.methods.isLecturer = function () {
+  return this.role === 'lecturer';
+};
 
 // So sánh mật khẩu
 userSchema.methods.comparePassword = async function (enteredPassword) {

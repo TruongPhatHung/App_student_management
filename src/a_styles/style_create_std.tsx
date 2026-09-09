@@ -3,6 +3,10 @@ import { StyleSheet } from 'react-native';
 import { Button } from 'react-native-paper';
 
 export const styles = StyleSheet.create({
+  safeContainer: {
+    flex: 1,
+    backgroundColor: '#214D8A',   // để phần tai thỏ cùng màu header
+},
   container: {
     flex: 1,
     backgroundColor: '#f5f7fa',

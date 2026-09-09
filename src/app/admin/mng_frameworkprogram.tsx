@@ -3,6 +3,8 @@ import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Picker } from '@react-native-picker/picker';
 import { router } from 'expo-router';
+import AppHeader from '../../components/AppHeader';
+import { confirmAction, notify } from '../../utils/confirm';
 import { useEffect, useState } from 'react';
 import { Alert, Modal, RefreshControl, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { ActivityIndicator } from 'react-native-paper';
@@ -170,20 +172,27 @@ export default function CurriculumFrameworkScreen() {
   };
 
   // ================= XÓA (DELETE) =================
-  const handleDelete = (item: CurriculumFramework) => {
-    Alert.alert('Xác nhận', `Xóa chương trình "${item.programName}"?`, [
-      { text: 'Hủy', style: 'cancel' },
-      {
-        text: 'Xóa', style: 'destructive', onPress: async () => {
-          try {
-            const token = await AsyncStorage.getItem('token');
-            const res = await fetch(`${API_URL}/curriculum/${item._id}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
-            const result = await res.json();
-            if (result.success) { Alert.alert('Thành công', 'Xóa thành công'); fetchData(); }
-          } catch (e) { Alert.alert('Lỗi', 'Không thể xóa'); }
-        }
+  const handleDelete = async (item: CurriculumFramework) => {
+    const ok = await confirmAction('Xác nhận', `Xóa chương trình "${item.programName}"?`, 'Xóa');
+    if (!ok) return;
+
+    try {
+      const token = await AsyncStorage.getItem('token');
+      const res = await fetch(`${API_URL}/curriculum/${item._id}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      const result = await res.json();
+
+      if (result.success) {
+        await notify('Thành công', 'Xóa thành công');
+        fetchData();
+      } else {
+        await notify('Lỗi', result.message || 'Không thể xóa chương trình');
       }
-    ]);
+    } catch (e) {
+      await notify('Lỗi', 'Không thể kết nối đến server');
+    }
   };
 
   const getStatusConfig = (s: string) => ({
@@ -202,21 +211,20 @@ export default function CurriculumFrameworkScreen() {
   const sortedSemesters = Object.keys(groupedFrameworks).sort((a, b) => a.localeCompare(b));
   return (
     <View style={styles.container}>
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.replace('/admin/dashboard')}>
-          <Ionicons name="arrow-back" size={28} color="#ffffff" />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>Chương trình khung</Text>
-        <View style={styles.headerActions}>
-          <TouchableOpacity onPress={() => setShowFilters(!showFilters)}>
-            <Ionicons name="filter" size={24} color={showFilters ? "#8B5CF6" : "#3B82F6"} />
-          </TouchableOpacity>
-          {/* NÚT THÊM ĐÃ QUAY TRỞ LẠI */}
-          <TouchableOpacity onPress={() => { resetForm(); setModalVisible(true); }}>
-            <Ionicons name="add-circle" size={28} color="#10B981" />
-          </TouchableOpacity>
-        </View>
-      </View>
+      <AppHeader
+  title="Chương trình khung"
+  backFallback="/admin/dashboard"
+  actions={[
+    {
+      icon: showFilters ? 'filter' : 'filter-outline',
+      onPress: () => setShowFilters(!showFilters),
+    },
+    {
+      icon: 'add-circle',
+      onPress: () => { resetForm(); setModalVisible(true); },
+    },
+  ]}
+/>
 
       <View style={styles.statsContainer}>
         {['total', 'completed', 'inProgress', 'incomplete'].map((key, i, arr) => (

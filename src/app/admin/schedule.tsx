@@ -3,6 +3,8 @@ import { Ionicons } from '@expo/vector-icons';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import { Picker } from '@react-native-picker/picker';
 import { router } from 'expo-router';
+import AppHeader from '../../components/AppHeader';
+import { confirmAction, notify } from '../../utils/confirm';
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, FlatList, Modal, RefreshControl, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { styles } from '../../a_styles/style_schedule';
@@ -313,33 +315,27 @@ const ScheduleManagement = () => {
     setModal({ visible: true, editingId: schedule._id });
   };
 
-  const handleDelete = (id: string) => {
-    Alert.alert('Xác nhận', 'Bạn có chắc chắn muốn xóa lịch học này?', [
-      { text: 'Hủy', style: 'cancel' },
-      {
-        text: 'Xóa',
-        style: 'destructive',
-        onPress: async () => {
-          try {
-            const res = await fetch(`${API_URL}/schedules/${id}`, {
-              method: 'DELETE',
-              headers: { 'Authorization': `Bearer ${token}` }
-            });
-            const result = await res.json();
-            
-            if (result.success) {
-              Alert.alert('Thành công', 'Đã xóa lịch học');
-              fetchAll();
-            } else {
-              Alert.alert('Lỗi', result.message || 'Không thể xóa lịch học');
-            }
-          } catch (e) {
-            Alert.alert('Lỗi', 'Không thể kết nối đến máy chủ');
-          }
-        }
-      }
-    ]);
-  };
+ const handleDelete = async (id: string) => {
+  const ok = await confirmAction('Xác nhận', 'Bạn có chắc chắn muốn xóa lịch học này?', 'Xóa');
+  if (!ok) return;
+
+  try {
+    const res = await fetch(`${API_URL}/schedules/${id}`, {
+      method: 'DELETE',
+      headers: { 'Authorization': `Bearer ${token}` }
+    });
+    const result = await res.json();
+
+    if (result.success) {
+      await notify('Thành công', 'Đã xóa lịch học');
+      fetchAll();
+    } else {
+      await notify('Lỗi', result.message || 'Không thể xóa lịch học');
+    }
+  } catch (e) {
+    await notify('Lỗi', 'Không thể kết nối đến máy chủ');
+  }
+};
 
   const getSchedulesByClass = (className: string) => {
     return data.schedules.filter(s => s.targetClass === className);
@@ -388,24 +384,23 @@ const ScheduleManagement = () => {
 
   return (
     <View style={styles.container}>
-      <View style={styles.header}>
-         <TouchableOpacity onPress={() => router.replace('/admin/dashboard' as any)}>
-          <Ionicons name="arrow-back" size={24} color="#ffffff" />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>Quản lý lịch học</Text>
-        
-        <TouchableOpacity 
-          style={styles.addButton} 
-          onPress={() => {
-            if (!filters.class) return Alert.alert('Lưu ý', 'Vui lòng chọn Lớp học trước khi Thêm lịch');
-            setForm(initialFormState); 
-            setModal({ visible: true, editingId: null });
-          }}
-        >
-          <Ionicons name="add" size={24} color="#fff" />
-          <Text style={styles.addButtonText}>Thêm lịch</Text>
-        </TouchableOpacity>
-      </View>
+ <AppHeader
+  title="Quản lý lịch học"
+  backFallback="/admin/dashboard"
+  actions={[
+    {
+      icon: 'add-circle',
+      onPress: async () => {
+        if (!filters.class) {
+          await notify('Lưu ý', 'Vui lòng chọn Lớp học trước khi Thêm lịch');
+          return;
+        }
+        setForm(initialFormState);
+        setModal({ visible: true, editingId: null });
+      },
+    },
+  ]}
+/>
 
       <View style={{ paddingHorizontal: 16 }}>
         {renderFilterSection()}

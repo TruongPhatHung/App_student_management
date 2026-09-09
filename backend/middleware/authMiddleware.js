@@ -8,10 +8,10 @@ const protect = async (req, res, next) => {
     // Lấy token từ header
     if (req.headers.authorization && req.headers.authorization.startsWith('Bearer')) {
       token = req.headers.authorization.split(' ')[1];
-      
+
       // Clean token
       token = token.trim();
-      
+
       // Kiểm tra token có hợp lệ không (có đủ 3 phần không)
       const parts = token.split('.');
       if (parts.length !== 3) {
@@ -39,6 +39,14 @@ const protect = async (req, res, next) => {
         });
       }
 
+      // ✅ Thu hồi quyền ngay cả khi token còn hạn
+      if (req.user.status === 'inactive' || req.user.isActive === false) {
+        return res.status(403).json({
+          success: false,
+          message: 'Tài khoản đã bị vô hiệu hóa'
+        });
+      }
+
       next();
     } else {
       return res.status(401).json({
@@ -48,21 +56,21 @@ const protect = async (req, res, next) => {
     }
   } catch (error) {
     console.error('❌ Auth middleware error:', error.message);
-    
+
     if (error.name === 'JsonWebTokenError') {
       return res.status(401).json({
         success: false,
         message: 'Token không hợp lệ. Vui lòng đăng nhập lại.'
       });
     }
-    
+
     if (error.name === 'TokenExpiredError') {
       return res.status(401).json({
         success: false,
         message: 'Token đã hết hạn. Vui lòng đăng nhập lại.'
       });
     }
-    
+
     return res.status(401).json({
       success: false,
       message: 'Không được phép truy cập, token không hợp lệ'
@@ -132,7 +140,7 @@ const checkOwnership = (model) => {
   return async (req, res, next) => {
     try {
       const resource = await model.findById(req.params.id);
-      
+
       if (!resource) {
         return res.status(404).json({
           success: false,
@@ -166,10 +174,50 @@ const checkOwnership = (model) => {
   };
 };
 
-module.exports = { 
-  protect, 
-  isAdmin, 
-  isStudent, 
+// Middleware kiểm tra quyền giảng viên
+const isLecturer = async (req, res, next) => {
+  if (!req.user) {
+    return res.status(401).json({
+      success: false,
+      message: 'Chưa xác thực người dùng'
+    });
+  }
+
+  if (req.user.role !== 'lecturer') {
+    return res.status(403).json({
+      success: false,
+      message: 'Chức năng này chỉ dành cho giảng viên'
+    });
+  }
+
+  next();
+};
+
+// Cho phép admin hoặc giảng viên (quản lý điểm, điểm danh)
+const isAdminOrLecturer = async (req, res, next) => {
+  if (!req.user) {
+    return res.status(401).json({
+      success: false,
+      message: 'Chưa xác thực người dùng'
+    });
+  }
+
+  if (req.user.role !== 'admin' && req.user.role !== 'lecturer') {
+    return res.status(403).json({
+      success: false,
+      message: 'Bạn không có quyền truy cập chức năng này'
+    });
+  }
+
+  next();
+};
+
+module.exports = {
+  protect,
+  isAdmin,
+  isStudent,
+  isLecturer,
   isAdminOrStudent,
-  checkOwnership 
+  isAdminOrLecturer,
+  checkOwnership
 };

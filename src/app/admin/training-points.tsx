@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useRouter } from 'expo-router';
+import AppHeader from '../../components/AppHeader';
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, FlatList, Modal, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -55,7 +56,7 @@ export default function AdminTrainingPointsScreen() {
       const result = await safeFetchJSON(`${API_URL}/curriculum`, {
         headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' }
       });
-      
+
       let semesterList: Semester[] = [];
       if (result.success && result.data && Array.isArray(result.data)) {
         const semesterMap = new Map();
@@ -70,9 +71,9 @@ export default function AdminTrainingPointsScreen() {
         });
         semesterList = Array.from(semesterMap.values());
       }
-      
+
       if (semesterList.length === 0) semesterList = defaultSemesters;
-      
+
       const sortedData = semesterList.sort((a, b) => a.semesterNumber - b.semesterNumber);
       setSemesters(sortedData);
       setSelectedSemester(sortedData[0]);
@@ -89,7 +90,7 @@ export default function AdminTrainingPointsScreen() {
       const result = await safeFetchJSON(`${API_URL}/faculties`, {
         headers: { 'Authorization': `Bearer ${token}` }
       });
-      
+
       let facultyList: Faculty[] = [];
       if (result.success && result.faculties) facultyList = result.faculties;
       else if (Array.isArray(result)) facultyList = result;
@@ -108,7 +109,7 @@ export default function AdminTrainingPointsScreen() {
       const result = await safeFetchJSON(`${API_URL}/departments`, {
         headers: { 'Authorization': `Bearer ${token}` }
       });
-      
+
       let departmentList: Department[] = [];
       if (result.success && result.departments) departmentList = result.departments;
       else if (Array.isArray(result)) departmentList = result;
@@ -123,7 +124,7 @@ export default function AdminTrainingPointsScreen() {
 
   const fetchStudentsByFilters = async () => {
     if (!selectedSemester) return;
-    
+
     try {
       setLoading(true);
       const token = await AsyncStorage.getItem('token');
@@ -131,11 +132,11 @@ export default function AdminTrainingPointsScreen() {
       params.append('semesterNumber', selectedSemester.semesterNumber.toString());
       if (selectedFacultyId) params.append('facultyId', selectedFacultyId);
       if (selectedDepartmentId) params.append('departmentId', selectedDepartmentId);
-      
+
       const result = await safeFetchJSON(`${API_URL}/students/all?${params.toString()}`, {
         headers: { 'Authorization': `Bearer ${token}` }
       });
-      
+
       if (result.success || result.students) {
         setStudents(result.students || result.data || []);
       } else {
@@ -192,7 +193,7 @@ export default function AdminTrainingPointsScreen() {
   const handleSelectFaculty = (facultyId: string) => {
     setSelectedFacultyId(facultyId);
     setShowFacultyModal(false);
-    setSelectedClassStr(null); 
+    setSelectedClassStr(null);
     const deptInFaculty = departments.filter(d => d.facultyId === facultyId);
     setSelectedDepartmentId(deptInFaculty.length > 0 ? deptInFaculty[0]._id : null);
   };
@@ -221,7 +222,7 @@ export default function AdminTrainingPointsScreen() {
         body: JSON.stringify({ trainingPoint: point, semesterNumber: selectedSemester.semesterNumber })
       });
       const data = await response.json();
-      
+
       if (response.ok || data.success) Alert.alert('Thành công', `Đã lưu điểm rèn luyện Học kỳ ${selectedSemester.semesterNumber}!`);
       else Alert.alert('Lỗi', data.message || 'Cập nhật thất bại');
     } catch (error) {
@@ -232,16 +233,16 @@ export default function AdminTrainingPointsScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.container}>
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()}>
-          <Ionicons name="arrow-back" size={24} color="#ffffff" marginTop={40} />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>Chấm Điểm Rèn Luyện</Text>
-        <TouchableOpacity onPress={fetchStudentsByFilters}>
-          <Ionicons name="refresh" size={24} color="#ffff" marginTop={40} />
-        </TouchableOpacity>
-      </View>
+    <SafeAreaView style={styles.container} edges={['top']}>
+      <AppHeader
+        title="Chấm Điểm Rèn Luyện"
+        backFallback="/admin/dashboard"
+        actions={[
+          { icon: 'refresh', onPress: fetchStudentsByFilters },
+        ]}
+      />
+
+      <View style={styles.body}>
 
       <View style={styles.semesterContainer}>
         <Text style={styles.semesterLabel}>Học kỳ:</Text>
@@ -301,8 +302,8 @@ export default function AdminTrainingPointsScreen() {
                   onChangeText={(val) => changeLocalPoint(item._id || item.id || '', val)}
                   maxLength={3}
                 />
-                <TouchableOpacity 
-                  style={styles.btnSave} 
+                <TouchableOpacity
+                  style={styles.btnSave}
                   onPress={() => savePoint(item._id || item.id || '', item.trainingPoint || 0)}
                   disabled={submittingId === (item._id || item.id)}
                 >
@@ -330,8 +331,8 @@ export default function AdminTrainingPointsScreen() {
             <FlatList
               data={semesters}
               keyExtractor={(item) => item._id || item.semesterNumber.toString()}
-              renderItem={({item}) => (
-                <TouchableOpacity 
+              renderItem={({ item }) => (
+                <TouchableOpacity
                   style={[styles.modalItem, selectedSemester?.semesterNumber === item.semesterNumber && styles.modalItemSelected]}
                   onPress={() => { setSelectedSemester(item); setShowSemesterModal(false); }}
                 >
@@ -357,7 +358,7 @@ export default function AdminTrainingPointsScreen() {
               data={faculties}
               keyExtractor={(item) => item._id}
               renderItem={({ item }) => (
-                <TouchableOpacity 
+                <TouchableOpacity
                   style={[styles.modalItem, selectedFacultyId === item._id && styles.modalItemSelected]}
                   onPress={() => handleSelectFaculty(item._id)}
                 >
@@ -383,7 +384,7 @@ export default function AdminTrainingPointsScreen() {
               data={departments.filter(d => d.facultyId === selectedFacultyId)}
               keyExtractor={(item) => item._id}
               renderItem={({ item }) => (
-                <TouchableOpacity 
+                <TouchableOpacity
                   style={[styles.modalItem, selectedDepartmentId === item._id && styles.modalItemSelected]}
                   onPress={() => handleSelectDepartment(item._id)}
                 >
@@ -393,7 +394,7 @@ export default function AdminTrainingPointsScreen() {
                   {selectedDepartmentId === item._id && <Ionicons name="checkmark" size={20} color="#4CAF50" />}
                 </TouchableOpacity>
               )}
-              ListEmptyComponent={<Text style={{textAlign: 'center', marginTop: 10, color: '#888'}}>{selectedFacultyId ? 'Chưa có ngành nào' : 'Vui lòng chọn khoa trước'}</Text>}
+              ListEmptyComponent={<Text style={{ textAlign: 'center', marginTop: 10, color: '#888' }}>{selectedFacultyId ? 'Chưa có ngành nào' : 'Vui lòng chọn khoa trước'}</Text>}
             />
             <TouchableOpacity style={styles.modalCloseBtn} onPress={() => setShowDepartmentModal(false)}>
               <Text style={styles.modalCloseText}>Đóng</Text>
@@ -409,8 +410,8 @@ export default function AdminTrainingPointsScreen() {
             <FlatList
               data={availableClasses}
               keyExtractor={(item) => item}
-              renderItem={({item}) => (
-                <TouchableOpacity 
+              renderItem={({ item }) => (
+                <TouchableOpacity
                   style={[styles.modalItem, selectedClassStr === item && styles.modalItemSelected]}
                   onPress={() => { setSelectedClassStr(item); setShowClassModal(false); }}
                 >
@@ -418,7 +419,7 @@ export default function AdminTrainingPointsScreen() {
                   {selectedClassStr === item && <Ionicons name="checkmark" size={20} color="#4CAF50" />}
                 </TouchableOpacity>
               )}
-              ListEmptyComponent={<Text style={{textAlign: 'center', marginTop: 10, color: '#888'}}>Không có lớp nào</Text>}
+              ListEmptyComponent={<Text style={{ textAlign: 'center', marginTop: 10, color: '#888' }}>Không có lớp nào</Text>}
             />
             <TouchableOpacity style={styles.modalCloseBtn} onPress={() => setShowClassModal(false)}>
               <Text style={styles.modalCloseText}>Đóng</Text>
@@ -426,16 +427,19 @@ export default function AdminTrainingPointsScreen() {
           </View>
         </View>
       </Modal>
+      </View>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
- 
+    flex: 1,
+    backgroundColor: '#214D8A',
+  },
+  body: {
+    flex: 1,
     backgroundColor: '#f5f6fa',
-    marginTop:-40,
-  
   },
   header: {
     flexDirection: 'row',
@@ -449,15 +453,15 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.2,
     shadowRadius: 2,
-    
-     
+
+
   },
   headerTitle: {
     fontSize: 18,
     fontWeight: 'bold',
     color: '#ffffff',
-        marginTop:40,
-   
+    marginTop: 40,
+
   },
   semesterContainer: {
     flexDirection: 'row',
@@ -467,7 +471,7 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     borderBottomWidth: 1,
     borderBottomColor: '#eee',
-    
+
   },
   semesterLabel: {
     fontSize: 14,

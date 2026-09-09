@@ -2,6 +2,8 @@
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router } from 'expo-router';
+import AppHeader from '../../components/AppHeader';
+import { confirmAction, goBackOr, notify } from '../../utils/confirm';
 import { useCallback, useEffect, useState } from 'react';
 import {
     ActivityIndicator,
@@ -166,35 +168,25 @@ export default function FeedbackManagementScreen() {
 
     // Xóa feedback
     const deleteFeedback = async (feedbackId: string) => {
-        Alert.alert(
-            'Xác nhận xóa',
-            'Bạn có chắc muốn xóa góp ý này?',
-            [
-                { text: 'Hủy', style: 'cancel' },
-                {
-                    text: 'Xóa',
-                    style: 'destructive',
-                    onPress: async () => {
-                        try {
-                            const response = await fetchWithAuth(`/feedback/${feedbackId}`, {
-                                method: 'DELETE'
-                            });
+    const ok = await confirmAction('Xác nhận xóa', 'Bạn có chắc muốn xóa góp ý này?', 'Xóa');
+    if (!ok) return;
 
-                            if (response.ok) {
-                                Alert.alert('Thành công', 'Đã xóa góp ý');
-                                await loadFeedbacks();
-                            } else {
-                                Alert.alert('Lỗi', 'Không thể xóa góp ý');
-                            }
-                        } catch (error) {
-                            console.error('Lỗi xóa:', error);
-                            Alert.alert('Lỗi', 'Không thể kết nối đến máy chủ');
-                        }
-                    }
-                }
-            ]
-        );
-    };
+    try {
+        const response = await fetchWithAuth(`/feedback/${feedbackId}`, {
+            method: 'DELETE'
+        });
+
+        if (response.ok) {
+            await notify('Thành công', 'Đã xóa góp ý');
+            await loadFeedbacks();
+        } else {
+            await notify('Lỗi', 'Không thể xóa góp ý');
+        }
+    } catch (error) {
+        console.error('Lỗi xóa:', error);
+        await notify('Lỗi', 'Không thể kết nối đến máy chủ');
+    }
+};
 
     // Format date
     const formatDate = (dateString: string) => {
@@ -261,13 +253,11 @@ export default function FeedbackManagementScreen() {
     return (
         <SafeAreaView style={styles.container}>
             {/* Header */}
-            <View style={styles.header}>
-                <TouchableOpacity onPress={handleback} >
-                    <Ionicons name="arrow-back" size={28} color="#ffffff" />
-                </TouchableOpacity>
-                <Text style={styles.headerTitle}>Quản lý góp ý</Text>
-                <View style={{ width: 24 }} />
-            </View>
+           <AppHeader
+  title="Quản lý góp ý"
+  subtitle={`${stats.pending} góp ý chờ xử lý`}
+  backFallback="/admin/dashboard"
+/>
 
             {/* Thống kê */}
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.statsContainer}>

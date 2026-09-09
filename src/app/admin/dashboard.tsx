@@ -112,6 +112,17 @@ export default function AdminDashboard() {
 
             <TouchableOpacity
               style={styles.menuCard}
+              onPress={() => router.push('/admin/lecturer-management' as any)}
+            >
+              <View style={styles.menuIconWrapper}>
+                <Ionicons name="people-circle-outline" size={32} color="#8e44ad" />
+              </View>
+              <Text style={styles.menuTitle}>Quản lý giảng viên</Text>
+              <Text style={styles.menuDesc}>Tạo và quản lý tài khoản giảng viên</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.menuCard}
               onPress={() => router.push('/admin/faculties' as any)}
             >
               <View style={styles.menuIconWrapper}>
@@ -241,24 +252,24 @@ export default function AdminDashboard() {
                 </View>
               </View>
 
-              <TouchableOpacity 
-                style={styles.menuItem} 
+              <TouchableOpacity
+                style={styles.menuItem}
                 onPress={() => router.push('/admin/AdminProfileScreen' as any)}
               >
                 <Ionicons name="person-outline" size={22} color="#333" />
                 <Text style={styles.menuItemText}>Thông tin cá nhân</Text>
               </TouchableOpacity>
 
-              <TouchableOpacity 
-                style={styles.menuItem} 
+              <TouchableOpacity
+                style={styles.menuItem}
                 onPress={() => router.push('/admin/AD_ChangePasswordScreen' as any)}
               >
                 <Ionicons name="lock-closed-outline" size={22} color="#333" />
                 <Text style={styles.menuItemText}>Đổi mật khẩu</Text>
               </TouchableOpacity>
 
-              <TouchableOpacity 
-                style={[styles.menuItem, styles.logoutItem]} 
+              <TouchableOpacity
+                style={[styles.menuItem, styles.logoutItem]}
                 onPress={handleLogout}
               >
                 <Ionicons name="log-out-outline" size={22} color="#dc3545" />

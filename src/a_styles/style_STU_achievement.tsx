@@ -3,11 +3,8 @@ import { Dimensions, StyleSheet } from 'react-native';
 const { width } = Dimensions.get('window');
 
 export const styles = StyleSheet.create({
- container: {
- 
+  container: {
     backgroundColor: '#f5f6fa',
-    marginTop:-40,
-  
   },
   header: {
     flexDirection: 'row',
@@ -21,15 +18,12 @@ export const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.2,
     shadowRadius: 2,
-    
-     
   },
   headerTitle: {
     fontSize: 18,
     fontWeight: 'bold',
     color: '#ffffff',
-        marginTop:40,
-   
+    marginTop: 40,
   },
 
   filtersContainer: { padding: 12, backgroundColor: '#fff', borderBottomWidth: 1, borderBottomColor: '#e0e0e0' },

@@ -2,7 +2,7 @@
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
-import { useAuth } from '@/contexts/AuthContext';
+import { useAuth, type UserRole } from '@/contexts/AuthContext';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useState } from 'react';
@@ -15,7 +15,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 export default function LoginScreen() {
   // ✅ Nếu cần sử dụng usePaperTheme, gọi nó ở đây (bên trong component)
   // const paperTheme = usePaperTheme();
-  
+
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -38,24 +38,31 @@ export default function LoginScreen() {
     setIsLoading(true);
 
     try {
-      const loggedUser = await login(email, password);
+      const loggedUser = await login(email.trim(), password);
       const userRole = loggedUser.role;
-      const targetRoute = userRole === 'admin' ? '/admin/dashboard' : '/tabs/HomeScreen';
+
+      const ROUTES: Record<UserRole, string> = {
+        admin: '/admin/dashboard',
+        lecturer: '/lecturer/dashboard',
+        student: '/tabs/HomeScreen',
+      };
+
+      const MESSAGES: Record<string, string> = {
+        admin: 'Đăng nhập với quyền Quản trị viên!',
+        lecturer: 'Đăng nhập với quyền Giảng viên!',
+        student: 'Đăng nhập thành công!',
+      };
+
+      const targetRoute = ROUTES[userRole] ?? '/tabs/HomeScreen';
+      const message = MESSAGES[userRole] ?? 'Đăng nhập thành công!';
 
       if (Platform.OS === 'web') {
-        alert(userRole === 'admin' ? 'Đăng nhập với quyền Quản trị viên thành công!' : 'Đăng nhập thành công!');
-        router.replace(targetRoute);
+        alert(message);
+        router.replace(targetRoute as any);
       } else {
-        Alert.alert(
-          'Thành công',
-          userRole === 'admin' ? 'Đăng nhập với quyền Quản trị viên!' : 'Đăng nhập thành công!',
-          [
-            {
-              text: 'OK',
-              onPress: () => router.replace(targetRoute),
-            },
-          ]
-        );
+        Alert.alert('Thành công', message, [
+          { text: 'OK', onPress: () => router.replace(targetRoute as any) },
+        ]);
       }
     } catch (error: any) {
       console.error('Login error:', error);

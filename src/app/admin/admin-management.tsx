@@ -1,6 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router } from 'expo-router';
+import AppHeader from '../../components/AppHeader';
+import { confirmAction, goBackOr, notify } from '../../utils/confirm';
 import React, { useEffect, useState } from 'react';
 import {
     ActivityIndicator,
@@ -197,17 +199,15 @@ export default function AdminManagement() {
     };
 
     // ✅ Xóa Admin - Gọi trực tiếp
-    const handleDeleteAdmin = (id: string, username: string) => {
-        Alert.alert(
-            'Xóa Admin',
-            `Bạn có chắc muốn xóa admin "${username}"?`,
-            [
-                { text: 'Hủy', style: 'cancel' },
-                { text: 'Xóa', style: 'destructive', onPress: () => confirmDeleteAdmin(id) }
-            ]
+    const handleDeleteAdmin = async (id: string, fullName: string) => {
+        const ok = await confirmAction(
+            'Xóa giảng viên',
+            `Bạn có chắc muốn xóa tài khoản "${fullName}"?`,
+            'Xóa'
         );
+        if (!ok) return;
+        confirmDeleteAdmin(id);
     };
-
     const confirmDeleteAdmin = async (id: string) => {
         try {
             const token = await AsyncStorage.getItem('token');
@@ -235,18 +235,19 @@ export default function AdminManagement() {
     };
 
     // ✅ Toggle trạng thái Admin - Thu hồi quyền khi vô hiệu hóa
-    const handleToggleStatus = (id: string, currentStatus: string, username: string) => {
+    const handleToggleStatus = async (id: string, currentStatus: string, username: string) => {
         const newStatus = currentStatus === 'active' ? 'inactive' : 'active';
-        const action = newStatus === 'active' ? 'kích hoạt và cấp lại quyền admin' : 'vô hiệu hóa và thu hồi quyền admin';
+        const action = newStatus === 'active'
+            ? 'kích hoạt và cấp lại quyền admin'
+            : 'vô hiệu hóa và thu hồi quyền admin';
 
-        Alert.alert(
+        const ok = await confirmAction(
             'Xác nhận thay đổi',
-            `Bạn có chắc muốn ${action} tài khoản "${username}"?`,
-            [
-                { text: 'Hủy', style: 'cancel' },
-                { text: 'Xác nhận', onPress: () => confirmToggleStatus(id) }
-            ]
+            `Bạn có chắc muốn ${action} tài khoản "${username}"?`
         );
+        if (!ok) return;
+
+        confirmToggleStatus(id);
     };
 
     const confirmToggleStatus = async (id: string) => {
@@ -323,28 +324,14 @@ export default function AdminManagement() {
         <SafeAreaView style={styles.safeContainer} edges={['top', 'right']}>
             <View style={styles.container}>
                 {/* Header */}
-                <View style={styles.header}>
-                    <View style={styles.headerLeft}>
-                        <TouchableOpacity onPress={() => router.back()}>
-                            <Ionicons name="arrow-back" size={28} color="#ffffff" />
-                        </TouchableOpacity>
-                        <View style={{ marginLeft: 12 }}>
-                            <Text style={styles.greeting}>{userName.toUpperCase()}</Text>
-                            <Text style={styles.dateText}>{currentDate}</Text>
-                        </View>
-                    </View>
-                    <View style={styles.headerRight}>
-                        <TouchableOpacity style={styles.notificationButton}>
-                            <Ionicons name="notifications-outline" size={28} color="#ffffff" />
-                            <View style={styles.notificationBadge}>
-                                <Text style={styles.badgeText}>3</Text>
-                            </View>
-                        </TouchableOpacity>
-                        <TouchableOpacity onPress={toggleProfileMenu}>
-
-                        </TouchableOpacity>
-                    </View>
-                </View>
+             <AppHeader
+    title={userName.toUpperCase()}
+    subtitle={currentDate}
+    backFallback="/admin/dashboard"
+    actions={[
+        { icon: 'notifications-outline', onPress: () => {}, badge: 3 },
+    ]}
+/>
 
                 {/* Body */}
                 <ScrollView style={styles.body} showsVerticalScrollIndicator={false}>

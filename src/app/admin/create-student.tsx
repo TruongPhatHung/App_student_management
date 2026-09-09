@@ -1,6 +1,7 @@
 // app/admin/create-student.tsx
 import { useState, useEffect } from 'react';
 import Constants from 'expo-constants';
+import AppHeader from '../../components/AppHeader';
 import { styles } from '../../a_styles/style_create_std';
 import {
     View,
@@ -9,6 +10,7 @@ import {
     TouchableOpacity,
     Modal,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import {
     Text,
     Card,
@@ -269,8 +271,6 @@ export default function CreateStudentScreen() {
         return existingStudentIds.includes(fullMSSV);
     };
 
-    // Xử lý khi người dùng nhập STT thủ công
-    // app/admin/create-student.tsx - Sửa hàm handleManualSequenceChange
 
     // Xử lý khi người dùng nhập STT thủ công
     const handleManualSequenceChange = (text: string) => {
@@ -493,47 +493,6 @@ export default function CreateStudentScreen() {
         }
     };
 
-    const handleDeleteItem = async (id: string, type: 'faculty' | 'department') => {
-        Alert.alert(
-            'Xác nhận xóa',
-            `Bạn có chắc muốn xóa ${type === 'faculty' ? 'khoa' : 'ngành'} này?`,
-            [
-                { text: 'Hủy', style: 'cancel' },
-                {
-                    text: 'Xóa',
-                    style: 'destructive',
-                    onPress: async () => {
-                        const token = await AsyncStorage.getItem('token');
-                        if (!token) {
-                            Alert.alert('Lỗi', 'Vui lòng đăng nhập lại');
-                            router.replace('/login');
-                            return;
-                        }
-                        const url = type === 'faculty'
-                            ? `${API_URL}/faculties/${id}`
-                            : `${API_URL}/departments/${id}`;
-
-                        try {
-                            const response = await fetch(url, {
-                                method: 'DELETE',
-                                headers: { Authorization: `Bearer ${token}` },
-                            });
-                            const data = await response.json();
-                            if (data.success) {
-                                Alert.alert('Thành công', 'Đã xóa thành công');
-                                loadData();
-                            } else {
-                                Alert.alert('Thất bại', data.message || 'Không thể xóa');
-                            }
-                        } catch (error) {
-                            console.error('Delete error:', error);
-                            Alert.alert('Lỗi', 'Không thể kết nối đến server');
-                        }
-                    },
-                },
-            ]
-        );
-    };
 
     const getYearOptions = () => {
         const years = [];
@@ -560,411 +519,406 @@ export default function CreateStudentScreen() {
         );
     }
 
-    const  handleback = () => {
-        if(router.canGoBack()){
-            router.back();
-        }else{
-            router.replace('/admin/dashboard');
-        }
-    }
+
 
     return (
-        <ScrollView style={styles.container}>
-            {/* Header */}
-            <View style={styles.header}>
-                <TouchableOpacity onPress={handleback} style={styles.backButton}>
-                    <Ionicons name="arrow-back" size={28} color="#ffffff" />
-                </TouchableOpacity>
-                <Text style={styles.headerTitle}>Tạo tài khoản sinh viên</Text>
-                <View style={styles.headerRight} />
-            </View>
+        <SafeAreaView style={styles.safeContainer} edges={['top']}>
+            <AppHeader
+                title="Tạo tài khoản sinh viên"
+                backFallback="/admin/student-management"
+            />
+            <ScrollView
+                style={styles.container}
+                contentContainerStyle={{ paddingBottom: 40 }}
+                keyboardShouldPersistTaps="handled"
+            >
+                {/* Form tạo sinh viên */}
+                <Card style={styles.card}>
+                    <Card.Content>
+                        {/* Họ tên */}
+                        <TextInput
+                            label="Họ và tên"
+                            value={formData.fullName}
+                            onChangeText={text => setFormData(prev => ({ ...prev, fullName: text }))}
+                            mode="outlined"
+                            style={styles.input}
+                        />
 
-            {/* Form tạo sinh viên */}
-            <Card style={styles.card}>
-                <Card.Content>
-                    {/* Họ tên */}
-                    <TextInput
-                        label="Họ và tên"
-                        value={formData.fullName}
-                        onChangeText={text => setFormData(prev => ({ ...prev, fullName: text }))}
-                        mode="outlined"
-                        style={styles.input}
-                    />
-
-                    {/* Chọn Năm học */}
-                    <View style={styles.pickerContainer}>
-                        <Text style={styles.pickerLabel}>Năm học</Text>
-                        <View style={styles.pickerRow}>
-                            <View style={styles.pickerWrapper}>
-                                <List.Section>
-                                    <List.Accordion
-                                        title={formData.course ? `${formData.course} - ${parseInt(formData.course) + 1}` : 'Chọn năm học'}
-                                        left={props => <List.Icon {...props} icon="calendar" />}
-                                    >
-                                        {getYearOptions().map(year => (
-                                            <List.Item
-                                                key={year}
-                                                title={`${year} - ${parseInt(year) + 1}`}
-                                                description={`Khóa ${year}`}
-                                                onPress={() => setFormData(prev => ({ ...prev, course: year }))}
-                                            />
-                                        ))}
-                                    </List.Accordion>
-                                </List.Section>
-                            </View>
-                        </View>
-                    </View>
-
-                    {/* Chọn Khoa */}
-                    <View style={styles.pickerContainer}>
-                        <Text style={styles.pickerLabel}>Khoa</Text>
-                        <View style={styles.pickerRow}>
-                            <View style={styles.pickerWrapper}>
-                                <List.Section>
-                                    <List.Accordion
-                                        title={formData.facultyId ? faculties.find(f => f._id === formData.facultyId)?.name || 'Chọn khoa' : 'Chọn khoa'}
-                                        left={props => <List.Icon {...props} icon="school" />}
-                                    >
-                                        {faculties.map(faculty => (
-                                            <List.Item
-                                                key={faculty._id}
-                                                title={faculty.name}
-                                                description={faculty.code}
-                                                onPress={() => {
-                                                    setFormData(prev => ({
-                                                        ...prev,
-                                                        facultyId: faculty._id,
-                                                        departmentId: '',
-                                                    }));
-                                                }}
-                                            />
-                                        ))}
-                                    </List.Accordion>
-                                </List.Section>
-                            </View>
-                            <IconButton
-                                icon="plus-circle"
-                                size={32}
-                                iconColor="#007AFF"
-                                onPress={() => {
-                                    setModalType('faculty');
-                                    setModalName('');
-                                    setModalCode('');
-                                    setEditingItem(null);
-                                    setSelectedFacultyIdForModal('');
-                                    setModalVisible(true);
-                                }}
-                            />
-                        </View>
-                    </View>
-
-                    {/* Chọn Ngành */}
-                    <View style={styles.pickerContainer}>
-                        <Text style={styles.pickerLabel}>Ngành</Text>
-                        <View style={styles.pickerRow}>
-                            <View style={styles.pickerWrapper}>
-                                <List.Section>
-                                    <List.Accordion
-                                        title={formData.departmentId ? departments.find(d => d._id === formData.departmentId)?.name || 'Chọn ngành' : 'Chọn ngành'}
-                                        left={props => <List.Icon {...props} icon="book-open" />}
-                                    >
-                                        {departments
-                                            .filter(d => d.facultyId === formData.facultyId)
-                                            .map(dept => (
+                        {/* Chọn Năm học */}
+                        <View style={styles.pickerContainer}>
+                            <Text style={styles.pickerLabel}>Năm học</Text>
+                            <View style={styles.pickerRow}>
+                                <View style={styles.pickerWrapper}>
+                                    <List.Section>
+                                        <List.Accordion
+                                            title={formData.course ? `${formData.course} - ${parseInt(formData.course) + 1}` : 'Chọn năm học'}
+                                            left={props => <List.Icon {...props} icon="calendar" />}
+                                        >
+                                            {getYearOptions().map(year => (
                                                 <List.Item
-                                                    key={dept._id}
-                                                    title={dept.name}
-                                                    description={dept.code}
-                                                    onPress={() => setFormData(prev => ({ ...prev, departmentId: dept._id }))}
+                                                    key={year}
+                                                    title={`${year} - ${parseInt(year) + 1}`}
+                                                    description={`Khóa ${year}`}
+                                                    onPress={() => setFormData(prev => ({ ...prev, course: year }))}
                                                 />
                                             ))}
-                                        {departments.filter(d => d.facultyId === formData.facultyId).length === 0 && (
-                                            <List.Item title="Chưa có ngành nào" disabled />
-                                        )}
-                                    </List.Accordion>
-                                </List.Section>
+                                        </List.Accordion>
+                                    </List.Section>
+                                </View>
                             </View>
-                            {formData.facultyId && (
+                        </View>
+
+                        {/* Chọn Khoa */}
+                        <View style={styles.pickerContainer}>
+                            <Text style={styles.pickerLabel}>Khoa</Text>
+                            <View style={styles.pickerRow}>
+                                <View style={styles.pickerWrapper}>
+                                    <List.Section>
+                                        <List.Accordion
+                                            title={formData.facultyId ? faculties.find(f => f._id === formData.facultyId)?.name || 'Chọn khoa' : 'Chọn khoa'}
+                                            left={props => <List.Icon {...props} icon="school" />}
+                                        >
+                                            {faculties.map(faculty => (
+                                                <List.Item
+                                                    key={faculty._id}
+                                                    title={faculty.name}
+                                                    description={faculty.code}
+                                                    onPress={() => {
+                                                        setFormData(prev => ({
+                                                            ...prev,
+                                                            facultyId: faculty._id,
+                                                            departmentId: '',
+                                                        }));
+                                                    }}
+                                                />
+                                            ))}
+                                        </List.Accordion>
+                                    </List.Section>
+                                </View>
                                 <IconButton
                                     icon="plus-circle"
                                     size={32}
                                     iconColor="#007AFF"
                                     onPress={() => {
-                                        setModalType('department');
+                                        setModalType('faculty');
                                         setModalName('');
                                         setModalCode('');
                                         setEditingItem(null);
-                                        setSelectedFacultyIdForModal(formData.facultyId);
+                                        setSelectedFacultyIdForModal('');
                                         setModalVisible(true);
                                     }}
                                 />
-                            )}
-                        </View>
-                    </View>
-                    <View>
-                        <TextInput
-                            label="Số thứ tự (3 số, VD: 001, 002,...)"
-                            value={formData.sequenceNumber}
-                            onChangeText={handleManualSequenceChange}
-                            mode="outlined"
-                            style={[
-                                styles.input,
-                                isSequenceDuplicate() && styles.inputError,
-                            ]}
-                            keyboardType="numeric"
-                            maxLength={3}
-                            right={
-                                <TextInput.Icon
-                                    icon={
-                                        isSequenceDuplicate()
-                                            ? "alert-circle"
-                                            : formData.sequenceNumber.length === 3
-                                                ? "check-circle"
-                                                : "dots-horizontal"
-                                    }
-                                    color={
-                                        isSequenceDuplicate()
-                                            ? "#dc3545"
-                                            : formData.sequenceNumber.length === 3
-                                                ? "#28a745"
-                                                : "#999"
-                                    }
-                                />
-                            }
-                        />
-
-                        {isSequenceDuplicate() && (
-                            <Text style={styles.errorText}>⚠️ STT này đã tồn tại! Vui lòng chọn STT khác</Text>
-                        )}
-                        {/* Chỉ hiển thị "hợp lệ" khi STT có đủ 3 số và KHÔNG bị trùng */}
-                        {formData.sequenceNumber &&
-                            formData.sequenceNumber.length === 3 &&
-                            !isSequenceDuplicate() && (
-                                <Text style={styles.successText}>✅ STT hợp lệ, chưa tồn tại</Text>
-                            )}
-
-                        {/* Hiển thị khi chưa nhập đủ 3 số */}
-                        {formData.sequenceNumber &&
-                            formData.sequenceNumber.length > 0 &&
-                            formData.sequenceNumber.length < 3 && (
-                                <Text style={styles.warningText}>⚠️ Cần nhập đủ 3 số (VD: 001)</Text>
-                            )}
-
-                    </View>
-                    {/* MSSV tự động */}
-                    <TextInput
-                        label="MSSV (tự động)"
-                        value={formData.studentId.toUpperCase()}
-                        mode="outlined"
-                        style={styles.input}
-                        disabled
-                        right={<TextInput.Icon icon="badge-account" />}
-                    />
-
-                    {/* Email tự động */}
-                    <TextInput
-                        label="Email (tự động)"
-                        value={formData.email}
-                        mode="outlined"
-                        style={styles.input}
-                        disabled
-                        right={<TextInput.Icon icon="email" />}
-                    />
-
-                    {/* Password tự động */}
-                    <TextInput
-                        label="Mật khẩu (tự động)"
-                        value={formData.password}
-                        mode="outlined"
-                        style={styles.input}
-                        disabled
-                        secureTextEntry
-                        right={<TextInput.Icon icon="lock" />}
-                    />
-
-                    {/* Lớp */}
-                    <TextInput
-                        label="Lớp (VD: KTPM01)"
-                        value={formData.class}
-                        onChangeText={text => setFormData(prev => ({ ...prev, class: text }))}
-                        mode="outlined"
-                        style={styles.input}
-                    />
-
-                    {/* Ngày sinh */}
-                    <TextInput
-                        label="Ngày sinh (DD/MM/YYYY)"
-                        value={formData.dateOfBirth}
-                        onChangeText={text => setFormData(prev => ({ ...prev, dateOfBirth: text }))}
-                        mode="outlined"
-                        style={styles.input}
-                        placeholder="VD: 15/08/2000"
-                    />
-
-                    {/* Nơi sinh */}
-                    <TextInput
-                        label="Nơi sinh"
-                        value={formData.placeOfBirth}
-                        onChangeText={text => setFormData(prev => ({ ...prev, placeOfBirth: text }))}
-                        mode="outlined"
-                        style={styles.input}
-                        placeholder="VD: TP. Hồ Chí Minh"
-                    />
-
-                    {/* Trạng thái */}
-                    <View style={styles.pickerContainer}>
-                        <Text style={styles.pickerLabel}>Trạng thái</Text>
-                        <View style={styles.statusContainer}>
-                            <TouchableOpacity
-                                style={[
-                                    styles.statusButton,
-                                    formData.status === 'active' && styles.statusButtonActive
-                                ]}
-                                onPress={() => setFormData(prev => ({ ...prev, status: 'active' }))}
-                            >
-                                <Ionicons
-                                    name={formData.status === 'active' ? "checkmark-circle" : "ellipse-outline"}
-                                    size={20}
-                                    color={formData.status === 'active' ? "#28a745" : "#999"}
-                                />
-                                <Text style={[
-                                    styles.statusText,
-                                    formData.status === 'active' && styles.statusTextActive
-                                ]}>Đang học</Text>
-                            </TouchableOpacity>
-                            <TouchableOpacity
-                                style={[
-                                    styles.statusButton,
-                                    formData.status === 'inactive' && styles.statusButtonInactive
-                                ]}
-                                onPress={() => setFormData(prev => ({ ...prev, status: 'inactive' }))}
-                            >
-                                <Ionicons
-                                    name={formData.status === 'inactive' ? "checkmark-circle" : "ellipse-outline"}
-                                    size={20}
-                                    color={formData.status === 'inactive' ? "#dc3545" : "#999"}
-                                />
-                                <Text style={[
-                                    styles.statusText,
-                                    formData.status === 'inactive' && styles.statusTextInactive
-                                ]}>Nghỉ học</Text>
-                            </TouchableOpacity>
-                        </View>
-                    </View>
-
-                    {/* Số điện thoại */}
-                    <TextInput
-                        label="Số điện thoại"
-                        value={formData.phone}
-                        onChangeText={text => setFormData(prev => ({ ...prev, phone: text }))}
-                        mode="outlined"
-                        style={styles.input}
-                        keyboardType="phone-pad"
-                    />
-
-                    {/* Địa chỉ */}
-                    <TextInput
-                        label="Địa chỉ"
-                        value={formData.address}
-                        onChangeText={text => setFormData(prev => ({ ...prev, address: text }))}
-                        mode="outlined"
-                        style={styles.input}
-                        multiline
-                        numberOfLines={2}
-                    />
-
-                    <Button
-                        mode="contained"
-                        onPress={handleCreateStudent}
-                        loading={isLoading}
-                        disabled={
-                            isLoading ||
-                            isSequenceDuplicate() ||
-                            !formData.sequenceNumber ||
-                            formData.sequenceNumber.length < 3
-                        }
-                        style={styles.createButton}
-                    >
-                        Tạo tài khoản
-                    </Button>
-                </Card.Content>
-            </Card>
-
-            {/* Modal thêm/sửa Khoa/Ngành */}
-            <Modal
-                animationType="slide"
-                transparent
-                visible={modalVisible}
-                onRequestClose={() => setModalVisible(false)}
-            >
-                <View style={styles.modalOverlay}>
-                    <View style={styles.modalContent}>
-                        <Text style={styles.modalTitle}>
-                            {editingItem ? 'Sửa' : 'Thêm'} {modalType === 'faculty' ? 'Khoa' : 'Ngành'}
-                        </Text>
-
-                        <TextInput
-                            label="Tên"
-                            value={modalName}
-                            onChangeText={setModalName}
-                            mode="outlined"
-                            style={styles.modalInput}
-                        />
-
-                        <TextInput
-                            label="Mã"
-                            value={modalCode}
-                            onChangeText={setModalCode}
-                            mode="outlined"
-                            style={styles.modalInput}
-                            autoCapitalize="characters"
-                        />
-
-                        {modalType === 'department' && (
-                            <View style={styles.modalPicker}>
-                                <Text style={styles.modalPickerLabel}>Thuộc khoa</Text>
-                                <List.Section>
-                                    <List.Accordion
-                                        title={faculties.find(f => f._id === selectedFacultyIdForModal)?.name || 'Chọn khoa'}
-                                    >
-                                        {faculties.map(f => (
-                                            <List.Item
-                                                key={f._id}
-                                                title={f.name}
-                                                description={f.code}
-                                                onPress={() => setSelectedFacultyIdForModal(f._id)}
-                                            />
-                                        ))}
-                                    </List.Accordion>
-                                </List.Section>
                             </View>
-                        )}
+                        </View>
 
-                        <View style={styles.modalButtons}>
-                            <Button
+                        {/* Chọn Ngành */}
+                        <View style={styles.pickerContainer}>
+                            <Text style={styles.pickerLabel}>Ngành</Text>
+                            <View style={styles.pickerRow}>
+                                <View style={styles.pickerWrapper}>
+                                    <List.Section>
+                                        <List.Accordion
+                                            title={formData.departmentId ? departments.find(d => d._id === formData.departmentId)?.name || 'Chọn ngành' : 'Chọn ngành'}
+                                            left={props => <List.Icon {...props} icon="book-open" />}
+                                        >
+                                            {departments
+                                                .filter(d => d.facultyId === formData.facultyId)
+                                                .map(dept => (
+                                                    <List.Item
+                                                        key={dept._id}
+                                                        title={dept.name}
+                                                        description={dept.code}
+                                                        onPress={() => setFormData(prev => ({ ...prev, departmentId: dept._id }))}
+                                                    />
+                                                ))}
+                                            {departments.filter(d => d.facultyId === formData.facultyId).length === 0 && (
+                                                <List.Item title="Chưa có ngành nào" disabled />
+                                            )}
+                                        </List.Accordion>
+                                    </List.Section>
+                                </View>
+                                {formData.facultyId && (
+                                    <IconButton
+                                        icon="plus-circle"
+                                        size={32}
+                                        iconColor="#007AFF"
+                                        onPress={() => {
+                                            setModalType('department');
+                                            setModalName('');
+                                            setModalCode('');
+                                            setEditingItem(null);
+                                            setSelectedFacultyIdForModal(formData.facultyId);
+                                            setModalVisible(true);
+                                        }}
+                                    />
+                                )}
+                            </View>
+                        </View>
+                        <View>
+                            <TextInput
+                                label="Số thứ tự (3 số, VD: 001, 002,...)"
+                                value={formData.sequenceNumber}
+                                onChangeText={handleManualSequenceChange}
                                 mode="outlined"
-                                onPress={() => {
-                                    setModalVisible(false);
-                                    setModalName('');
-                                    setModalCode('');
-                                    setEditingItem(null);
-                                    setSelectedFacultyIdForModal('');
-                                }}
-                                style={styles.modalCancel}
-                            >
-                                Hủy
-                            </Button>
-                            <Button
-                                mode="contained"
-                                onPress={handleSaveModal}
-                                style={styles.modalSave}
-                            >
-                                {editingItem ? 'Cập nhật' : 'Thêm'}
-                            </Button>
+                                style={[
+                                    styles.input,
+                                    isSequenceDuplicate() && styles.inputError,
+                                ]}
+                                keyboardType="numeric"
+                                maxLength={3}
+                                right={
+                                    <TextInput.Icon
+                                        icon={
+                                            isSequenceDuplicate()
+                                                ? "alert-circle"
+                                                : formData.sequenceNumber.length === 3
+                                                    ? "check-circle"
+                                                    : "dots-horizontal"
+                                        }
+                                        color={
+                                            isSequenceDuplicate()
+                                                ? "#dc3545"
+                                                : formData.sequenceNumber.length === 3
+                                                    ? "#28a745"
+                                                    : "#999"
+                                        }
+                                    />
+                                }
+                            />
+
+                            {isSequenceDuplicate() && (
+                                <Text style={styles.errorText}>⚠️ STT này đã tồn tại! Vui lòng chọn STT khác</Text>
+                            )}
+                            {/* Chỉ hiển thị "hợp lệ" khi STT có đủ 3 số và KHÔNG bị trùng */}
+                            {formData.sequenceNumber &&
+                                formData.sequenceNumber.length === 3 &&
+                                !isSequenceDuplicate() && (
+                                    <Text style={styles.successText}>✅ STT hợp lệ, chưa tồn tại</Text>
+                                )}
+
+                            {/* Hiển thị khi chưa nhập đủ 3 số */}
+                            {formData.sequenceNumber &&
+                                formData.sequenceNumber.length > 0 &&
+                                formData.sequenceNumber.length < 3 && (
+                                    <Text style={styles.warningText}>⚠️ Cần nhập đủ 3 số (VD: 001)</Text>
+                                )}
+
+                        </View>
+                        {/* MSSV tự động */}
+                        <TextInput
+                            label="MSSV (tự động)"
+                            value={formData.studentId.toUpperCase()}
+                            mode="outlined"
+                            style={styles.input}
+                            disabled
+                            right={<TextInput.Icon icon="badge-account" />}
+                        />
+
+                        {/* Email tự động */}
+                        <TextInput
+                            label="Email (tự động)"
+                            value={formData.email}
+                            mode="outlined"
+                            style={styles.input}
+                            disabled
+                            right={<TextInput.Icon icon="email" />}
+                        />
+
+                        {/* Password tự động */}
+                        <TextInput
+                            label="Mật khẩu (tự động)"
+                            value={formData.password}
+                            mode="outlined"
+                            style={styles.input}
+                            disabled
+                            secureTextEntry
+                            right={<TextInput.Icon icon="lock" />}
+                        />
+
+                        {/* Lớp */}
+                        <TextInput
+                            label="Lớp (VD: KTPM01)"
+                            value={formData.class}
+                            onChangeText={text => setFormData(prev => ({ ...prev, class: text }))}
+                            mode="outlined"
+                            style={styles.input}
+                        />
+
+                        {/* Ngày sinh */}
+                        <TextInput
+                            label="Ngày sinh (DD/MM/YYYY)"
+                            value={formData.dateOfBirth}
+                            onChangeText={text => setFormData(prev => ({ ...prev, dateOfBirth: text }))}
+                            mode="outlined"
+                            style={styles.input}
+                            placeholder="VD: 15/08/2000"
+                        />
+
+                        {/* Nơi sinh */}
+                        <TextInput
+                            label="Nơi sinh"
+                            value={formData.placeOfBirth}
+                            onChangeText={text => setFormData(prev => ({ ...prev, placeOfBirth: text }))}
+                            mode="outlined"
+                            style={styles.input}
+                            placeholder="VD: TP. Hồ Chí Minh"
+                        />
+
+                        {/* Trạng thái */}
+                        <View style={styles.pickerContainer}>
+                            <Text style={styles.pickerLabel}>Trạng thái</Text>
+                            <View style={styles.statusContainer}>
+                                <TouchableOpacity
+                                    style={[
+                                        styles.statusButton,
+                                        formData.status === 'active' && styles.statusButtonActive
+                                    ]}
+                                    onPress={() => setFormData(prev => ({ ...prev, status: 'active' }))}
+                                >
+                                    <Ionicons
+                                        name={formData.status === 'active' ? "checkmark-circle" : "ellipse-outline"}
+                                        size={20}
+                                        color={formData.status === 'active' ? "#28a745" : "#999"}
+                                    />
+                                    <Text style={[
+                                        styles.statusText,
+                                        formData.status === 'active' && styles.statusTextActive
+                                    ]}>Đang học</Text>
+                                </TouchableOpacity>
+                                <TouchableOpacity
+                                    style={[
+                                        styles.statusButton,
+                                        formData.status === 'inactive' && styles.statusButtonInactive
+                                    ]}
+                                    onPress={() => setFormData(prev => ({ ...prev, status: 'inactive' }))}
+                                >
+                                    <Ionicons
+                                        name={formData.status === 'inactive' ? "checkmark-circle" : "ellipse-outline"}
+                                        size={20}
+                                        color={formData.status === 'inactive' ? "#dc3545" : "#999"}
+                                    />
+                                    <Text style={[
+                                        styles.statusText,
+                                        formData.status === 'inactive' && styles.statusTextInactive
+                                    ]}>Nghỉ học</Text>
+                                </TouchableOpacity>
+                            </View>
+                        </View>
+
+                        {/* Số điện thoại */}
+                        <TextInput
+                            label="Số điện thoại"
+                            value={formData.phone}
+                            onChangeText={text => setFormData(prev => ({ ...prev, phone: text }))}
+                            mode="outlined"
+                            style={styles.input}
+                            keyboardType="phone-pad"
+                        />
+
+                        {/* Địa chỉ */}
+                        <TextInput
+                            label="Địa chỉ"
+                            value={formData.address}
+                            onChangeText={text => setFormData(prev => ({ ...prev, address: text }))}
+                            mode="outlined"
+                            style={styles.input}
+                            multiline
+                            numberOfLines={2}
+                        />
+
+                        <Button
+                            mode="contained"
+                            onPress={handleCreateStudent}
+                            loading={isLoading}
+                            disabled={
+                                isLoading ||
+                                isSequenceDuplicate() ||
+                                !formData.sequenceNumber ||
+                                formData.sequenceNumber.length < 3
+                            }
+                            style={styles.createButton}
+                        >
+                            Tạo tài khoản
+                        </Button>
+                    </Card.Content>
+                </Card>
+
+                {/* Modal thêm/sửa Khoa/Ngành */}
+                <Modal
+                    animationType="slide"
+                    transparent
+                    visible={modalVisible}
+                    onRequestClose={() => setModalVisible(false)}
+                >
+                    <View style={styles.modalOverlay}>
+                        <View style={styles.modalContent}>
+                            <Text style={styles.modalTitle}>
+                                {editingItem ? 'Sửa' : 'Thêm'} {modalType === 'faculty' ? 'Khoa' : 'Ngành'}
+                            </Text>
+
+                            <TextInput
+                                label="Tên"
+                                value={modalName}
+                                onChangeText={setModalName}
+                                mode="outlined"
+                                style={styles.modalInput}
+                            />
+
+                            <TextInput
+                                label="Mã"
+                                value={modalCode}
+                                onChangeText={setModalCode}
+                                mode="outlined"
+                                style={styles.modalInput}
+                                autoCapitalize="characters"
+                            />
+
+                            {modalType === 'department' && (
+                                <View style={styles.modalPicker}>
+                                    <Text style={styles.modalPickerLabel}>Thuộc khoa</Text>
+                                    <List.Section>
+                                        <List.Accordion
+                                            title={faculties.find(f => f._id === selectedFacultyIdForModal)?.name || 'Chọn khoa'}
+                                        >
+                                            {faculties.map(f => (
+                                                <List.Item
+                                                    key={f._id}
+                                                    title={f.name}
+                                                    description={f.code}
+                                                    onPress={() => setSelectedFacultyIdForModal(f._id)}
+                                                />
+                                            ))}
+                                        </List.Accordion>
+                                    </List.Section>
+                                </View>
+                            )}
+
+                            <View style={styles.modalButtons}>
+                                <Button
+                                    mode="outlined"
+                                    onPress={() => {
+                                        setModalVisible(false);
+                                        setModalName('');
+                                        setModalCode('');
+                                        setEditingItem(null);
+                                        setSelectedFacultyIdForModal('');
+                                    }}
+                                    style={styles.modalCancel}
+                                >
+                                    Hủy
+                                </Button>
+                                <Button
+                                    mode="contained"
+                                    onPress={handleSaveModal}
+                                    style={styles.modalSave}
+                                >
+                                    {editingItem ? 'Cập nhật' : 'Thêm'}
+                                </Button>
+                            </View>
                         </View>
                     </View>
-                </View>
-            </Modal>
-        </ScrollView>
+                </Modal>
+            </ScrollView>
+        </SafeAreaView>
     );
 }

@@ -20,7 +20,7 @@ const uploadAvatar = async (req, res) => {
     }
 
     const userId = req.user.id;
-    
+
     // ✅ Xóa avatar cũ trước khi update
     await deleteOldAvatar(userId);
 
@@ -62,7 +62,7 @@ const uploadAvatar = async (req, res) => {
 
   } catch (error) {
     console.error('Upload avatar error:', error);
-    
+
     if (req.file) {
       const filePath = path.join(__dirname, '../uploads/avatars/', req.file.filename);
       if (fs.existsSync(filePath)) {
@@ -98,10 +98,10 @@ const deleteOldAvatar = async (userId) => {
 // Admin tạo tài khoản sinh viên
 const createStudentAccount = async (req, res) => {
   try {
-    const { 
-      fullName, 
-      studentId, 
-      email, 
+    const {
+      fullName,
+      studentId,
+      email,
       password,
       facultyId,
       departmentId,
@@ -110,12 +110,12 @@ const createStudentAccount = async (req, res) => {
       address
     } = req.body;
 
-    console.log('📝 Creating student with data:', { 
-      fullName, 
-      studentId, 
-      email, 
-      facultyId, 
-      departmentId 
+    console.log('📝 Creating student with data:', {
+      fullName,
+      studentId,
+      email,
+      facultyId,
+      departmentId
     });
 
     // Kiểm tra quyền admin
@@ -168,7 +168,7 @@ const createStudentAccount = async (req, res) => {
 
     // Tạo username từ studentId
     const username = studentId.toUpperCase();
-    
+
     // Kiểm tra username đã tồn tại
     const existingUsername = await User.findOne({ username });
     if (existingUsername) {
@@ -217,7 +217,7 @@ const createStudentAccount = async (req, res) => {
 
   } catch (error) {
     console.error('Create student error:', error);
-    
+
     if (error.code === 11000) {
       const field = Object.keys(error.keyPattern)[0];
       return res.status(400).json({
@@ -276,7 +276,15 @@ const login = async (req, res) => {
         message: 'Email hoặc mật khẩu không đúng'
       });
     }
+    // ✅ Chặn tài khoản đã bị vô hiệu hóa
+    if (user.status === 'inactive' || user.isActive === false) {
+      return res.status(403).json({
+        success: false,
+        message: 'Tài khoản đã bị vô hiệu hóa. Vui lòng liên hệ quản trị viên.'
+      });
+    }
 
+    user.lastLogin = new Date();
     user.lastLogin = new Date();
     await user.save();
 
@@ -313,7 +321,7 @@ const getMe = async (req, res) => {
     const user = await User.findById(req.user.id)
       .populate('facultyId', 'name code')
       .populate('departmentId', 'name code');
-    
+
     // Trả về đầy đủ thông tin
     res.json({
       success: true,
@@ -322,6 +330,7 @@ const getMe = async (req, res) => {
         username: user.username,
         fullName: user.fullName,
         studentId: user.studentId,
+        lecturerId: user.lecturerId,
         email: user.email,
         role: user.role,
         avatar: user.avatar,
@@ -411,7 +420,7 @@ const getAllStudents = async (req, res) => {
       .populate('facultyId', 'name code')
       .populate('departmentId', 'name code')
       .sort({ createdAt: -1 });
-    
+
     res.json({
       success: true,
       count: students.length,
@@ -436,7 +445,7 @@ const deleteStudent = async (req, res) => {
     }
 
     const student = await User.findById(req.params.id);
-    
+
     if (!student) {
       return res.status(404).json({
         success: false,
@@ -444,15 +453,15 @@ const deleteStudent = async (req, res) => {
       });
     }
 
-    if (student.role === 'admin') {
+    if (student.role !== 'student') {
       return res.status(403).json({
         success: false,
-        message: 'Không thể xóa tài khoản admin'
+        message: 'Tài khoản này không phải là sinh viên'
       });
     }
 
     await student.deleteOne();
-    
+
     res.json({
       success: true,
       message: 'Xóa tài khoản sinh viên thành công'
@@ -477,7 +486,7 @@ const searchStudents = async (req, res) => {
     }
 
     const { keyword } = req.query;
-    
+
     if (!keyword) {
       return res.status(400).json({
         success: false,
@@ -486,7 +495,7 @@ const searchStudents = async (req, res) => {
     }
 
     const searchRegex = new RegExp(keyword, 'i');
-    
+
     const students = await User.find({
       role: 'student',
       $or: [
@@ -496,10 +505,10 @@ const searchStudents = async (req, res) => {
         { phone: searchRegex }
       ]
     })
-    .select('-password')
-    .populate('facultyId', 'name code')
-    .populate('departmentId', 'name code')
-    .sort({ createdAt: -1 });
+      .select('-password')
+      .populate('facultyId', 'name code')
+      .populate('departmentId', 'name code')
+      .sort({ createdAt: -1 });
 
     res.json({
       success: true,
@@ -563,7 +572,7 @@ const getStudentById = async (req, res) => {
 
   } catch (error) {
     console.error('Get student by id error:', error);
-    
+
     // Xử lý lỗi CastError (ID không hợp lệ)
     if (error.name === 'CastError') {
       return res.status(400).json({
@@ -613,10 +622,10 @@ const updateStudent = async (req, res) => {
       });
     }
 
-    if (student.role === 'admin') {
+    if (student.role !== 'student') {
       return res.status(403).json({
         success: false,
-        message: 'Không thể cập nhật tài khoản admin'
+        message: 'Tài khoản này không phải là sinh viên'
       });
     }
 
@@ -656,13 +665,13 @@ const updateStudent = async (req, res) => {
     const updatedStudent = await User.findByIdAndUpdate(
       id,
       { $set: filteredData },
-      { 
-        new: true, 
-        runValidators: true 
+      {
+        new: true,
+        runValidators: true
       }
     ).select('-password')
-     .populate('facultyId', 'name code')
-     .populate('departmentId', 'name code');
+      .populate('facultyId', 'name code')
+      .populate('departmentId', 'name code');
 
     console.log('✅ Student updated successfully:', updatedStudent._id);
 
@@ -674,7 +683,7 @@ const updateStudent = async (req, res) => {
 
   } catch (error) {
     console.error('Update student error:', error);
-    
+
     // Xử lý lỗi CastError (ID không hợp lệ)
     if (error.name === 'CastError') {
       return res.status(400).json({
@@ -692,23 +701,23 @@ const updateStudent = async (req, res) => {
 const changePassword = async (req, res) => {
   try {
     const { oldPassword, newPassword } = req.body;
-    
+
     // 1. Lấy ID người dùng từ token (giả định authMiddleware đã gắn vào req.user)
-    const userId = req.user.id; 
+    const userId = req.user.id;
 
     // 2. Kiểm tra input
     if (!oldPassword || !newPassword) {
-       return res.status(400).json({
-         success: false,
-         message: 'Vui lòng cung cấp mật khẩu cũ và mật khẩu mới'
-       });
+      return res.status(400).json({
+        success: false,
+        message: 'Vui lòng cung cấp mật khẩu cũ và mật khẩu mới'
+      });
     }
 
     if (newPassword.length < 5) {
-       return res.status(400).json({
-         success: false,
-         message: 'Mật khẩu mới phải có ít nhất 5 ký tự'
-       });
+      return res.status(400).json({
+        success: false,
+        message: 'Mật khẩu mới phải có ít nhất 5 ký tự'
+      });
     }
 
     // 3. Tìm người dùng trong DB, cần lấy cả trường password
@@ -725,7 +734,7 @@ const changePassword = async (req, res) => {
 
     // 5. Cập nhật mật khẩu mới 
     // (Nếu bạn đã có pre-save hook trong User.js để tự động hash password thì chỉ cần gán thẳng)
-    user.password = newPassword; 
+    user.password = newPassword;
     await user.save();
 
     // Log để dễ debug
@@ -739,6 +748,287 @@ const changePassword = async (req, res) => {
   }
 };
 
+// Admin tạo tài khoản giảng viên
+const createLecturerAccount = async (req, res) => {
+  try {
+    const {
+      fullName,
+      lecturerId,
+      email,
+      password,
+      facultyId,
+      departmentId,
+      degree,
+      title,
+      specialization,
+      phone,
+      address
+    } = req.body;
+
+    if (req.user.role !== 'admin') {
+      return res.status(403).json({
+        success: false,
+        message: 'Bạn không có quyền thực hiện hành động này. Chỉ admin mới được tạo tài khoản.'
+      });
+    }
+
+    if (!fullName || !lecturerId || !email || !password || !facultyId) {
+      return res.status(400).json({
+        success: false,
+        message: 'Vui lòng điền đầy đủ thông tin (bao gồm khoa)'
+      });
+    }
+
+    if (password.length < 5) {
+      return res.status(400).json({
+        success: false,
+        message: 'Mật khẩu phải có ít nhất 5 ký tự'
+      });
+    }
+
+    const code = lecturerId.toUpperCase().trim();
+
+    const existingEmail = await User.findOne({ email: email.toLowerCase() });
+    if (existingEmail) {
+      return res.status(400).json({
+        success: false,
+        message: 'Email đã tồn tại trong hệ thống'
+      });
+    }
+
+    const existingCode = await User.findOne({
+      $or: [{ lecturerId: code }, { username: code }]
+    });
+    if (existingCode) {
+      return res.status(400).json({
+        success: false,
+        message: 'Mã giảng viên đã tồn tại trong hệ thống'
+      });
+    }
+
+    const user = await User.create({
+      username: code,
+      fullName: fullName.trim(),
+      lecturerId: code,
+      email: email.toLowerCase().trim(),
+      password,
+      role: 'lecturer',
+      facultyId,
+      departmentId: departmentId || null,
+      phone: phone || '',
+      address: address || '',
+      isFirstLogin: true,
+      isActive: true,
+      createdBy: req.user._id,
+    });
+
+    // Hồ sơ nghề nghiệp
+    const Lecturer = require('../models/Lecturer');
+    const profile = await Lecturer.create({
+      userId: user._id,
+      facultyId,
+      departmentId: departmentId || null,
+      degree: degree || 'Thạc sĩ',
+      title: title || 'Giảng viên',
+      specialization: specialization || '',
+    });
+
+    res.status(201).json({
+      success: true,
+      message: 'Tạo tài khoản giảng viên thành công',
+      user: {
+        id: user._id,
+        username: user.username,
+        fullName: user.fullName,
+        lecturerId: user.lecturerId,
+        email: user.email,
+        role: user.role,
+        degree: profile.degree,
+        title: profile.title,
+        createdAt: user.createdAt
+      }
+    });
+
+  } catch (error) {
+    console.error('Create lecturer error:', error);
+
+    if (error.code === 11000) {
+      const field = Object.keys(error.keyPattern)[0];
+      return res.status(400).json({
+        success: false,
+        message: `${field} đã tồn tại trong hệ thống`
+      });
+    }
+
+    if (error.name === 'ValidationError') {
+      const messages = Object.values(error.errors).map(err => err.message);
+      return res.status(400).json({ success: false, message: messages.join(', ') });
+    }
+
+    res.status(500).json({ success: false, message: 'Lỗi server: ' + error.message });
+  }
+};
+
+const updateLecturer = async (req, res) => {
+  try {
+    if (req.user.role !== 'admin') {
+      return res.status(403).json({ success: false, message: 'Bạn không có quyền thực hiện hành động này' });
+    }
+
+    const { id } = req.params;
+    const lecturer = await User.findById(id);
+
+    if (!lecturer) {
+      return res.status(404).json({ success: false, message: 'Không tìm thấy giảng viên' });
+    }
+    if (lecturer.role !== 'lecturer') {
+      return res.status(403).json({ success: false, message: 'Tài khoản này không phải là giảng viên' });
+    }
+
+    // Trường thuộc User
+    const userFields = ['fullName', 'phone', 'address', 'status', 'facultyId', 'departmentId'];
+    const userData = {};
+    userFields.forEach(f => {
+      if (req.body[f] !== undefined) userData[f] = req.body[f];
+    });
+
+    if (userData.status) {
+      userData.isActive = userData.status === 'active';
+    }
+
+    const updatedUser = await User.findByIdAndUpdate(
+      id,
+      { $set: userData },
+      { new: true, runValidators: true }
+    ).select('-password')
+      .populate('facultyId', 'name code')
+      .populate('departmentId', 'name code');
+
+    // Trường thuộc Lecturer
+    const Lecturer = require('../models/Lecturer');
+    const profileFields = ['degree', 'title', 'specialization', 'status'];
+    const profileData = {};
+    profileFields.forEach(f => {
+      if (req.body[f] !== undefined) profileData[f] = req.body[f];
+    });
+
+    if (req.body.facultyId !== undefined) profileData.facultyId = req.body.facultyId;
+    if (req.body.departmentId !== undefined) profileData.departmentId = req.body.departmentId;
+
+    let profile = null;
+    if (Object.keys(profileData).length > 0) {
+      profile = await Lecturer.findOneAndUpdate(
+        { userId: id },
+        { $set: profileData },
+        { new: true, runValidators: true }
+      );
+    }
+
+    res.json({
+      success: true,
+      message: 'Cập nhật thông tin giảng viên thành công',
+      lecturer: {
+        ...updatedUser.toObject(),
+        degree: profile?.degree,
+        title: profile?.title,
+        specialization: profile?.specialization,
+      }
+    });
+
+  } catch (error) {
+    console.error('Update lecturer error:', error);
+    if (error.name === 'CastError') {
+      return res.status(400).json({ success: false, message: 'ID giảng viên không hợp lệ' });
+    }
+    res.status(500).json({ success: false, message: 'Lỗi server: ' + error.message });
+  }
+};
+const toggleLecturerStatus = async (req, res) => {
+  try {
+    if (req.user.role !== 'admin') {
+      return res.status(403).json({ success: false, message: 'Bạn không có quyền' });
+    }
+
+    const lecturer = await User.findById(req.params.id);
+    if (!lecturer || lecturer.role !== 'lecturer') {
+      return res.status(404).json({ success: false, message: 'Không tìm thấy giảng viên' });
+    }
+
+    const newStatus = lecturer.status === 'active' ? 'inactive' : 'active';
+    lecturer.status = newStatus;
+    lecturer.isActive = newStatus === 'active';
+    await lecturer.save();
+
+    const Lecturer = require('../models/Lecturer');
+    await Lecturer.updateOne({ userId: lecturer._id }, { $set: { status: newStatus } });
+
+    res.json({
+      success: true,
+      message: newStatus === 'active'
+        ? 'Đã kích hoạt tài khoản giảng viên'
+        : 'Đã vô hiệu hóa tài khoản giảng viên',
+      status: newStatus
+    });
+  } catch (error) {
+    console.error('Toggle lecturer status error:', error);
+    res.status(500).json({ success: false, message: 'Lỗi server' });
+  }
+};
+// Danh sách giảng viên
+const getAllLecturers = async (req, res) => {
+  try {
+    if (req.user.role !== 'admin') {
+      return res.status(403).json({ success: false, message: 'Bạn không có quyền truy cập' });
+    }
+
+    const lecturers = await User.find({ role: 'lecturer' })
+      .select('-password')
+      .populate('facultyId', 'name code')
+      .populate('departmentId', 'name code')
+      .sort({ createdAt: -1 });
+
+    res.json({ success: true, count: lecturers.length, lecturers });
+  } catch (error) {
+    console.error('Get lecturers error:', error);
+    res.status(500).json({ success: false, message: 'Lỗi server: ' + error.message });
+  }
+};
+
+// Xóa giảng viên
+const deleteLecturer = async (req, res) => {
+  try {
+    if (req.user.role !== 'admin') {
+      return res.status(403).json({ success: false, message: 'Bạn không có quyền xóa tài khoản' });
+    }
+
+    const lecturer = await User.findById(req.params.id);
+    if (!lecturer) {
+      return res.status(404).json({ success: false, message: 'Không tìm thấy giảng viên' });
+    }
+    if (lecturer.role !== 'lecturer') {
+      return res.status(403).json({ success: false, message: 'Tài khoản này không phải là giảng viên' });
+    }
+
+    // Chặn xóa nếu còn lớp đang phụ trách
+    const Schedule = require('../models/Schedule');
+    const stillTeaching = await Schedule.exists({ lecturerId: lecturer._id });
+    if (stillTeaching) {
+      return res.status(400).json({
+        success: false,
+        message: 'Giảng viên đang phụ trách lớp học. Vui lòng phân công lại trước khi xóa.'
+      });
+    }
+
+    const Lecturer = require('../models/Lecturer');
+    await Lecturer.deleteOne({ userId: lecturer._id });
+    await lecturer.deleteOne();
+
+    res.json({ success: true, message: 'Xóa tài khoản giảng viên thành công' });
+  } catch (error) {
+    console.error('Delete lecturer error:', error);
+    res.status(500).json({ success: false, message: 'Lỗi server' });
+  }
+};
 
 module.exports = {
   register,
@@ -746,12 +1036,17 @@ module.exports = {
   getMe,
   getAdminProfile,
   createStudentAccount,
+  createLecturerAccount,
   getAllStudents,
+  getAllLecturers,
+  updateLecturer,
+  toggleLecturerStatus,
   deleteStudent,
+  deleteLecturer,
   searchStudents,
   getStudentById,
-   updateStudent,
-   uploadAvatar,
+  updateStudent,
+  uploadAvatar,
   deleteOldAvatar,
-   changePassword
+  changePassword
 };

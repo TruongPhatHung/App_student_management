@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useRouter } from 'expo-router';
+import AppHeader from '../../components/AppHeader';
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, FlatList, Modal, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -138,10 +139,10 @@ export default function StudentAchievements() {
 
       // Xử lý Khoa
       if (facData.success) setFaculties(facData.faculties || []);
-      
+
       // Xử lý Ngành
       if (deptData.success) setDepartments(deptData.departments || []);
-      
+
       // Xử lý Sinh viên
       if (stdData.success) setAllRawStudents(stdData.students || []);
 
@@ -239,7 +240,7 @@ export default function StudentAchievements() {
 
   const loadGradesAndMerge = async () => {
     if (!selectedClass) return;
-    
+
     setLoading(true);
     try {
       const targetStudents = allRawStudents.filter(s => s.class === selectedClass);
@@ -264,15 +265,15 @@ export default function StudentAchievements() {
           (g.student?.studentId === student.studentId || g.student?._id === student._id) &&
           (g.course?.courseCode === selectedCourse?.courseCode || g.courseCode === selectedCourse?.courseCode)
         );
-        return foundGrade 
-          ? { ...foundGrade, student } 
-          : { 
-              _id: `empty_${student._id}`, 
-              student, 
-              midtermScore: null, 
-              finalScore: null,
-              course: { courseCode: selectedCourse?.courseCode, courseName: selectedCourse?.courseName }
-            };
+        return foundGrade
+          ? { ...foundGrade, student }
+          : {
+            _id: `empty_${student._id}`,
+            student,
+            midtermScore: null,
+            finalScore: null,
+            course: { courseCode: selectedCourse?.courseCode, courseName: selectedCourse?.courseName }
+          };
       });
 
       setStudentsData(processedStudents);
@@ -294,7 +295,7 @@ export default function StudentAchievements() {
     const fScore = finalScore.trim() !== '' ? Number(finalScore) : null;
 
     if ((mScore !== null && (isNaN(mScore) || mScore < 0 || mScore > 10)) ||
-        (fScore !== null && (isNaN(fScore) || fScore < 0 || fScore > 10))) {
+      (fScore !== null && (isNaN(fScore) || fScore < 0 || fScore > 10))) {
       Alert.alert("Lỗi", "Điểm hệ 10 phải từ 0 đến 10");
       return;
     }
@@ -324,7 +325,7 @@ export default function StudentAchievements() {
           finalScore: fScore
         })
       });
-      
+
       const result = await res.json();
       if (result.success || res.ok) {
         Alert.alert("Thành công", `Đã lưu điểm cho ${selectedStudent.fullName}!`);
@@ -347,7 +348,7 @@ export default function StudentAchievements() {
     let data: any[] = [];
     let title = '';
     let renderItem = (item: any) => '';
-    let onSelect = (item: any) => {};
+    let onSelect = (item: any) => { };
     let isSelected = (item: any) => false;
 
     switch (activeFilter) {
@@ -356,9 +357,9 @@ export default function StudentAchievements() {
         data = faculties;
         renderItem = (item) => item.name;
         isSelected = (item) => selectedFaculty?._id === item._id;
-        onSelect = (item) => { 
-          setSelectedFaculty(item); 
-          setSelectedDepartment(null); 
+        onSelect = (item) => {
+          setSelectedFaculty(item);
+          setSelectedDepartment(null);
           setSelectedClass(null);
           setSelectedCourse(null);
         };
@@ -368,8 +369,8 @@ export default function StudentAchievements() {
         data = filteredDepartments;
         renderItem = (item) => item.name;
         isSelected = (item) => selectedDepartment?._id === item._id;
-        onSelect = (item) => { 
-          setSelectedDepartment(item); 
+        onSelect = (item) => {
+          setSelectedDepartment(item);
           setSelectedClass(null);
           setSelectedCourse(null);
         };
@@ -444,15 +445,13 @@ export default function StudentAchievements() {
   return (
     <SafeAreaView style={styles.container}>
       {/* Header */}
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()}>
-          <Ionicons name="arrow-back" size={24} color="#ffffff" marginTop={40} />
-        </TouchableOpacity>
-        <Text style={styles.headerTitle}>Nhập Điểm</Text>
-        <TouchableOpacity onPress={loadGradesAndMerge}>
-          <Ionicons name="refresh" size={24} color="#ffffff" marginTop={40} />
-        </TouchableOpacity>
-      </View>
+      <AppHeader
+        title="Nhập Điểm"
+        backFallback="/admin/dashboard"
+        actions={[
+          { icon: 'refresh', onPress: loadGradesAndMerge },
+        ]}
+      />
 
       {/* Bộ lọc */}
       <View style={styles.filtersContainer}>
@@ -461,8 +460,8 @@ export default function StudentAchievements() {
             <Text style={styles.filterLabel}>Khoa</Text>
             <Text style={styles.filterValue}>{selectedFaculty?.name || 'Chọn'}</Text>
           </TouchableOpacity>
-          <TouchableOpacity 
-            style={[styles.filterBox, !selectedFaculty && styles.disabledBox]} 
+          <TouchableOpacity
+            style={[styles.filterBox, !selectedFaculty && styles.disabledBox]}
             onPress={() => selectedFaculty && setActiveFilter('department')}
           >
             <Text style={styles.filterLabel}>Ngành</Text>
@@ -471,15 +470,15 @@ export default function StudentAchievements() {
         </View>
 
         <View style={styles.filterRow}>
-          <TouchableOpacity 
-            style={[styles.filterBox, !selectedDepartment && styles.disabledBox]} 
+          <TouchableOpacity
+            style={[styles.filterBox, !selectedDepartment && styles.disabledBox]}
             onPress={() => selectedDepartment && setActiveFilter('year')}
           >
             <Text style={styles.filterLabel}>Năm học</Text>
             <Text style={styles.filterValue}>{selectedYear || 'Chọn'}</Text>
           </TouchableOpacity>
-          <TouchableOpacity 
-            style={[styles.filterBox, !selectedYear && styles.disabledBox]} 
+          <TouchableOpacity
+            style={[styles.filterBox, !selectedYear && styles.disabledBox]}
             onPress={() => selectedYear && setActiveFilter('semester')}
           >
             <Text style={styles.filterLabel}>Học kỳ</Text>
@@ -488,8 +487,8 @@ export default function StudentAchievements() {
         </View>
 
         <View style={styles.filterRow}>
-          <TouchableOpacity 
-            style={[styles.filterBox, !selectedSemester && styles.disabledBox]} 
+          <TouchableOpacity
+            style={[styles.filterBox, !selectedSemester && styles.disabledBox]}
             onPress={() => selectedSemester && setActiveFilter('course')}
           >
             <Text style={styles.filterLabel}>Môn học</Text>
@@ -497,8 +496,8 @@ export default function StudentAchievements() {
               {selectedCourse ? ` ${selectedCourse.courseName}` : 'Chọn'}
             </Text>
           </TouchableOpacity>
-          <TouchableOpacity 
-            style={[styles.filterBox, !selectedCourse && styles.disabledBox]} 
+          <TouchableOpacity
+            style={[styles.filterBox, !selectedCourse && styles.disabledBox]}
             onPress={() => selectedCourse && setActiveFilter('class')}
           >
             <Text style={styles.filterLabel}>Lớp</Text>
@@ -516,8 +515,8 @@ export default function StudentAchievements() {
         <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
           <Ionicons name="funnel-outline" size={60} color="#ccc" />
           <Text style={styles.emptyText}>
-            {availableClasses.length === 0 
-              ? 'Không có lớp nào trong ngành này' 
+            {availableClasses.length === 0
+              ? 'Không có lớp nào trong ngành này'
               : 'Chọn lớp để xem danh sách sinh viên'}
           </Text>
         </View>
@@ -577,30 +576,30 @@ export default function StudentAchievements() {
             <View style={styles.scoreInputRow}>
               <View style={{ flex: 1 }}>
                 <Text style={styles.labelBs}>Giữa kỳ</Text>
-                <TextInput 
-                  style={styles.inputBs} 
-                  keyboardType="numeric" 
-                  placeholder="0-10" 
-                  value={midtermScore} 
-                  onChangeText={setMidtermScore} 
+                <TextInput
+                  style={styles.inputBs}
+                  keyboardType="numeric"
+                  placeholder="0-10"
+                  value={midtermScore}
+                  onChangeText={setMidtermScore}
                 />
               </View>
               <View style={{ width: 16 }} />
               <View style={{ flex: 1 }}>
                 <Text style={styles.labelBs}>Cuối kỳ</Text>
-                <TextInput 
-                  style={styles.inputBs} 
-                  keyboardType="numeric" 
-                  placeholder="0-10" 
-                  value={finalScore} 
-                  onChangeText={setFinalScore} 
+                <TextInput
+                  style={styles.inputBs}
+                  keyboardType="numeric"
+                  placeholder="0-10"
+                  value={finalScore}
+                  onChangeText={setFinalScore}
                 />
               </View>
             </View>
 
-            <TouchableOpacity 
-              style={styles.btnSaveBs} 
-              onPress={handleSaveGrade} 
+            <TouchableOpacity
+              style={styles.btnSaveBs}
+              onPress={handleSaveGrade}
               disabled={!!submittingId}
             >
               {submittingId ? (

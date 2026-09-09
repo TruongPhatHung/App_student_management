@@ -2,108 +2,98 @@ const express = require('express');
 const mongoose = require('mongoose');
 const cors = require('cors');
 const dotenv = require('dotenv');
-const path = require('path'); 
-const fs = require('fs'); 
+const path = require('path');
+const fs = require('fs');
 
 dotenv.config();
 
-const authRoutes = require('./routes/authRoutes');
-const adminRoutes = require('./routes/adminRoutes');
-const userRoutes = require('./routes/userRoutes');
-const facultyRoutes = require('./routes/facultyRoutes');
-const departmentRoutes = require('./routes/departmentRoutes');
-const courseRoutes = require('./routes/courses');
-const attendanceRoutes = require('./routes/attendanceRoutes');
-const updateRequestRoutes = require('./routes/updateRequestRoutes');
-const studentRoutes = require('./routes/studentRoutes');
-const scheduleRoutes = require('./routes/scheduleRoutes');
-const newsRoutes = require("./routes/newsRoutes");
-const feedbackRoutes = require('./routes/feedbackRoutes');
-const curriculumRoutes = require('./routes/curriculumRoutes'); 
-const gradeRoutes = require('./routes/gradeRoutes');
-
-// Import middleware
-const { protect } = require('./middleware/authMiddleware');
-
 const app = express();
+const isDev = process.env.NODE_ENV !== 'production';
 
-// ✅ Tạo thư mục uploads nếu chưa có
+// ============================================
+// Tạo thư mục uploads nếu chưa có
+// ============================================
 const uploadDir = path.join(__dirname, 'uploads/avatars');
 if (!fs.existsSync(uploadDir)) {
   fs.mkdirSync(uploadDir, { recursive: true });
   console.log('📁 Created uploads/avatars directory');
 }
 
+// ============================================
 // Middleware
+// ============================================
 app.use(cors({
   origin: '*',
-  methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-  
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization', 'cache-control', 'pragma', 'expires'],
 }));
 
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
-// ✅ Serve static files (cho avatar)
+// Serve static files (avatar)
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 
-// Logging middleware
-app.use((req, res, next) => {
-  console.log(`📡 ${req.method} ${req.url}`);
-  next();
+// Logging chỉ bật ở môi trường dev
+if (isDev) {
+  app.use((req, res, next) => {
+    console.log(`📡 ${req.method} ${req.url}`);
+    next();
+  });
+}
+
+// ============================================
+// Route public (không cần auth)
+// ============================================
+app.get('/api/test', (req, res) => {
+  res.json({ success: true, message: 'Server OK' });
 });
 
 // ============================================
-// ✅ CÁC ROUTE PUBLIC (Không cần auth)
+// ROUTES — mỗi route tự quản lý auth riêng
 // ============================================
-app.get('/api/test', (req, res) => {
-  res.json({
-    success: true,
-    message: 'Server OK'
+const routes = {
+  '/api/auth': 'authRoutes',
+  '/api/admin': 'adminRoutes',
+  '/api/users': 'userRoutes',
+  '/api/faculties': 'facultyRoutes',
+  '/api/departments': 'departmentRoutes',
+  '/api/courses': 'courses',
+  '/api/attendance': 'attendanceRoutes',
+  '/api/schedules': 'scheduleRoutes',
+  '/api/news': 'newsRoutes',
+  '/api/feedback': 'feedbackRoutes',
+  '/api/curriculum': 'curriculumRoutes',
+  '/api/grades': 'gradeRoutes',
+  '/api/lecturer': 'lecturerRoutes',
+};
+
+for (const [prefix, file] of Object.entries(routes)) {
+  app.use(prefix, require(`./routes/${file}`));
+}
+
+// /api/students dùng 2 file nên khai báo riêng, thứ tự có ý nghĩa
+app.use('/api/students', require('./routes/updateRequestRoutes'));
+app.use('/api/students', require('./routes/studentRoutes'));
+
+// ============================================
+// 404 — route không tồn tại
+// ============================================
+app.use((req, res) => {
+  res.status(404).json({
+    success: false,
+    message: `Không tìm thấy endpoint: ${req.method} ${req.originalUrl}`,
   });
 });
 
 // ============================================
-// ✅ ROUTES - Mỗi route tự quản lý auth riêng
-// ============================================
-
-// Auth routes (có route public login)
-app.use('/api/auth', authRoutes);
-
-// Admin management (yêu cầu admin)
-app.use('/api/admin', adminRoutes);
-
-app.use('/api/users', userRoutes);
-
-// Faculty, Department (có thể yêu cầu auth tùy theo route)
-app.use('/api/faculties', facultyRoutes);
-app.use('/api/departments', departmentRoutes);
-
-// Các routes khác
-app.use('/api/courses', courseRoutes);
-app.use('/api/attendance', attendanceRoutes);
-app.use('/api/students', updateRequestRoutes);
-app.use('/api/students', studentRoutes);
-app.use('/api/schedules', scheduleRoutes);
-app.use("/api/news", newsRoutes);
-app.use('/api/feedback', feedbackRoutes);
-app.use('/api/curriculum', curriculumRoutes);
-app.use('/api/grades', gradeRoutes);
-
-// ============================================
-// ❌ XÓA middleware auth global này
-// ============================================
-// app.use(async (req, res, next) => { ... }); // ĐÃ XÓA
-
-// ============================================
-// ✅ Error handling middleware
+// Error handling middleware
 // ============================================
 app.use((err, req, res, next) => {
   console.error('❌ Error:', err.message);
   res.status(err.status || 500).json({
     success: false,
-    message: err.message || 'Internal Server Error'
+    message: err.message || 'Internal Server Error',
   });
 });
 
@@ -124,6 +114,7 @@ async function startServer() {
       console.log(`🚀 Server running on port ${PORT}`);
       console.log(`📁 Uploads directory: ${uploadDir}`);
       console.log(`📋 Environment: ${process.env.NODE_ENV || 'development'}`);
+      console.log(`🔗 Đã nạp ${Object.keys(routes).length + 2} nhóm route`);
     });
 
   } catch (err) {

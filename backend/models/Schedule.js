@@ -7,21 +7,33 @@ const scheduleSchema = new mongoose.Schema({
     ref: 'Course',
     required: true,
   },
+
+  // ⚠️ SỬA: sinh viên nằm ở collection User, không phải Student
   studentId: {
     type: mongoose.Schema.Types.ObjectId,
-    ref: 'Student',
+    ref: 'User',
     required: false,
   },
   studentIds: [{
     type: mongoose.Schema.Types.ObjectId,
-    ref: 'Student',
+    ref: 'User',
   }],
+
+  // ✅ MỚI: tham chiếu giảng viên thật, thay cho so khớp bằng tên
+  lecturerId: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User',
+    default: null,
+  },
+  // Giữ lại để hiển thị nhanh và tương thích dữ liệu cũ.
+  // Bỏ required để bản ghi cũ không vỡ khi validate.
   lecturer: {
     type: String,
-    required: true,
     trim: true,
+    default: '',
   },
-  type: {  
+
+  type: {
     type: String,
     enum: ['theory', 'practice', 'exam'],
     required: true,
@@ -32,13 +44,12 @@ const scheduleSchema = new mongoose.Schema({
     required: true,
     trim: true,
   },
-  // BỔ SUNG: Các trường nhận từ Frontend
   targetClass: {
     type: String,
     required: true,
   },
   specificDate: {
-    type: String, // Lưu dưới dạng YYYY-MM-DD
+    type: String, // YYYY-MM-DD
     required: true,
   },
   session: {
@@ -49,7 +60,23 @@ const scheduleSchema = new mongoose.Schema({
     type: String,
     default: 'all',
   },
-  // dayOfWeek giữ lại nhưng không bắt buộc (vì dùng specificDate)
+
+  // ✅ MỚI: tiết học — đơn vị nhỏ nhất để kiểm tra trùng lịch
+  startPeriod: {
+    type: Number,
+    min: 1,
+    max: 15,
+    required: true,
+    default: 1,
+  },
+  endPeriod: {
+    type: Number,
+    min: 1,
+    max: 15,
+    required: true,
+    default: 5,
+  },
+
   dayOfWeek: [{
     type: Number,
     enum: [0, 1, 2, 3, 4, 5, 6]
@@ -58,7 +85,7 @@ const scheduleSchema = new mongoose.Schema({
     type: String,
     required: true,
     validate: {
-      validator: function(v) {
+      validator: function (v) {
         return /^([0-1][0-9]|2[0-3]):[0-5][0-9]$/.test(v);
       },
       message: props => `${props.value} is not a valid time format (HH:MM)`,
@@ -68,7 +95,7 @@ const scheduleSchema = new mongoose.Schema({
     type: String,
     required: true,
     validate: {
-      validator: function(v) {
+      validator: function (v) {
         return /^([0-1][0-9]|2[0-3]):[0-5][0-9]$/.test(v);
       },
       message: props => `${props.value} is not a valid time format (HH:MM)`,
@@ -108,11 +135,22 @@ const scheduleSchema = new mongoose.Schema({
   timestamps: true,
 });
 
-// Cập nhật composite index 
-scheduleSchema.index({ specificDate: 1, startTime: 1, endTime: 1 });
+// Index phục vụ kiểm tra trùng lịch và truy vấn lịch dạy
+scheduleSchema.index({ specificDate: 1, startPeriod: 1, endPeriod: 1 });
+scheduleSchema.index({ lecturerId: 1, specificDate: 1 });
+scheduleSchema.index({ room: 1, specificDate: 1 });
+scheduleSchema.index({ targetClass: 1, specificDate: 1 });
 
-// Middleware: tự động cập nhật status dựa trên currentStudents
-scheduleSchema.pre('save', function() {
+// Kiểm tra tiết bắt đầu không lớn hơn tiết kết thúc
+scheduleSchema.pre('validate', function (next) {
+  if (this.startPeriod > this.endPeriod) {
+    return next(new Error('Tiết bắt đầu không được lớn hơn tiết kết thúc'));
+  }
+  next();
+});
+
+// Tự động cập nhật status dựa trên currentStudents
+scheduleSchema.pre('save', function () {
   if (this.currentStudents >= this.maxStudents) {
     this.status = 'full';
   } else if (this.status === 'full' && this.currentStudents < this.maxStudents) {

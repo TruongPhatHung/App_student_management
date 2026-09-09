@@ -14,7 +14,12 @@ const {
   getStudentById,
   uploadAvatar,
   updateStudent,
-  changePassword
+  changePassword,
+   createLecturerAccount,
+  getAllLecturers,
+  updateLecturer,
+  deleteLecturer,
+  toggleLecturerStatus
 } = require('../controllers/authController');
 
 const {
@@ -48,5 +53,11 @@ router.get('/students/update-requests', protect, isAdmin, getAllUpdateRequests);
 router.get('/students/:id', protect, isAdmin, getStudentById);
 router.put('/students/:id', protect, isAdmin, updateStudent);
 router.delete('/students/:id', protect, isAdmin, deleteStudent);
+
+router.post('/create-lecturer', protect, isAdmin, createLecturerAccount);
+router.get('/lecturers', protect, isAdmin, getAllLecturers);
+router.delete('/lecturers/:id', protect, isAdmin, deleteLecturer);
+router.put('/lecturers/:id', protect, isAdmin, updateLecturer);
+router.patch('/lecturers/:id/toggle-status', protect, isAdmin, toggleLecturerStatus);
 
 module.exports = router;
