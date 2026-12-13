@@ -1,499 +1,775 @@
-// app/admin/mng_frameworkprogram.tsx
+// app/admin/mng_frameworkprogram.tsx — Quản lý chương trình khung
+//
+// Chương trình khung là DANH SÁCH MÔN PHẢI HỌC của một ngành. Nó không
+// mang trạng thái hoàn thành: mỗi sinh viên học tới đâu là chuyện của
+// bảng điểm từng người, xem app/tabs/CurriculumStudentScreen.tsx.
+
 import { Ionicons } from '@expo/vector-icons';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Picker } from '@react-native-picker/picker';
-import { router } from 'expo-router';
-import AppHeader from '../../components/AppHeader';
-import { confirmAction, notify } from '../../utils/confirm';
-import { useEffect, useState } from 'react';
-import { Alert, Modal, RefreshControl, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
-import { ActivityIndicator } from 'react-native-paper';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+    ActivityIndicator,
+    Modal,
+    RefreshControl,
+    ScrollView,
+    Text,
+    TextInput,
+    TouchableOpacity,
+    View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { styles } from '../../a_styles/style_mng_framework';
+import AppHeader from '../../components/AppHeader';
 import { API_URL } from '../../config/api';
+import { useAuth } from '../../contexts/AuthContext';
+import { confirmAction, notify } from '../../utils/confirm';
 
-interface FilterOptions {
-  programCode: string;
-  facultyId: string;
-  departmentId: string;
-  semester: string;
-  academicYear: string;
-  status: string;
+// ===================== Kiểu dữ liệu =====================
+
+interface Course {
+    _id: string;
+    courseCode: string;
+    courseName: string;
+    credits: number;
+}
+interface Faculty {
+    _id: string;
+    name: string;
+    code: string;
+}
+interface Department {
+    _id: string;
+    name: string;
+    code: string;
+    facultyId: string;
 }
 
-interface FilterRowItem {
-  label: string;
-  key: keyof FilterOptions;
-  items?: any[];
-  labelKey?: string;
-  valueKey?: string;
+interface Framework {
+    _id: string;
+    courseId: Course | string;
+    courseCode: string;
+    courseName: string;
+    credits: number;
+    programName: string;
+    programCode: string;
+    facultyId: Faculty | string;
+    departmentId: Department | string;
+    semester: string;
+    academicYear: string;
+    semesterKey?: string;
+    notes: string;
 }
 
-interface Course { _id: string; courseCode: string; courseName: string; credits: number; }
-interface Faculty { _id: string; name: string; code: string; }
-interface Department { _id: string; name: string; code: string; facultyId: string; }
-interface CurriculumFramework {
-  _id: string; courseId: Course | string; courseCode: string; courseName: string;
-  credits: number; programName: string; programCode: string; facultyId: Faculty | string;
-  departmentId: Department | string; semester: string; academicYear: string;
-  status: 'completed' | 'incomplete' | 'in_progress'; completedDate: string | null; notes: string;
-  createdAt: string; updatedAt: string;
+interface Filters {
+    search: string;
+    programCode: string;
+    facultyId: string;
+    departmentId: string;
+    semester: string;
+    academicYear: string;
 }
 
-const getId = (item: any): string => item?._id || '';
-const getCode = (item: any): string => item?.code || '';
+interface Stats {
+    total: number;
+    totalCredits: number;
+    programCount: number;
+    avgCreditsPerCourse: number;
+}
+
+// ===================== Tiện ích =====================
+
+const getId = (v: any): string => (typeof v === 'object' && v ? v._id || '' : v || '');
+const getCode = (v: any): string => (typeof v === 'object' && v ? v.code || '' : '');
+const getName = (v: any): string => (typeof v === 'object' && v ? v.name || '' : '');
+
+/** Bỏ dấu để tìm 'toan roi rac' ra 'Toán rời rạc' */
+const noAccent = (s: string): string =>
+    (s || '')
+        .normalize('NFD')
+        .replace(/[̀-ͯ]/g, '')
+        .toLowerCase();
+
+const EMPTY_FILTERS: Filters = {
+    search: '',
+    programCode: '',
+    facultyId: '',
+    departmentId: '',
+    semester: '',
+    academicYear: '',
+};
+
+const EMPTY_FORM = {
+    courseId: '',
+    programName: '',
+    programCode: '',
+    facultyId: '',
+    departmentId: '',
+    semester: '',
+    academicYear: '',
+    notes: '',
+};
+
+const SEMESTERS = ['HK1', 'HK2', 'HK3'];
+
+// ===================== Màn hình =====================
 
 export default function CurriculumFrameworkScreen() {
-  const [frameworks, setFrameworks] = useState<CurriculumFramework[]>([]);
-  const [filtered, setFiltered] = useState<CurriculumFramework[]>([]);
-  const [courses, setCourses] = useState<Course[]>([]);
-  const [faculties, setFaculties] = useState<Faculty[]>([]);
-  const [departments, setDepartments] = useState<Department[]>([]);
-  const [filteredDepts, setFilteredDepts] = useState<Department[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [stats, setStats] = useState({ total: 0, completed: 0, incomplete: 0, inProgress: 0, completionRate: 0 });
-  const [showFilters, setShowFilters] = useState(false);
-  const [modalVisible, setModalVisible] = useState(false);
-  const [editing, setEditing] = useState<CurriculumFramework | null>(null);
+    const { token } = useAuth();
 
-  // State của form Thêm/Sửa
-  const [form, setForm] = useState({
-    courseId: '', programName: '', programCode: '', facultyId: '',
-    departmentId: '', semester: '', academicYear: '', status: 'incomplete', notes: ''
-  });
+    const [frameworks, setFrameworks] = useState<Framework[]>([]);
+    const [courses, setCourses] = useState<Course[]>([]);
+    const [faculties, setFaculties] = useState<Faculty[]>([]);
+    const [departments, setDepartments] = useState<Department[]>([]);
+    const [stats, setStats] = useState<Stats>({
+        total: 0,
+        totalCredits: 0,
+        programCount: 0,
+        avgCreditsPerCourse: 0,
+    });
 
-  // ĐÃ SỬA LỖI BIẾN: Bộ lọc chuẩn xác
-  const [filters, setFilters] = useState<FilterOptions>({
-    programCode: '', facultyId: '', departmentId: '', semester: '', academicYear: '', status: ''
-  });
+    const [loading, setLoading] = useState(true);
+    const [refreshing, setRefreshing] = useState(false);
+    const [saving, setSaving] = useState(false);
+    const [showFilters, setShowFilters] = useState(false);
+    const [modalVisible, setModalVisible] = useState(false);
+    const [editing, setEditing] = useState<Framework | null>(null);
 
-  const academicYears = Array.from({ length: 7 }, (_, i) => {
-    const y = new Date().getFullYear() + i - 3;
-    return `${y}-${y + 1}`;
-  });
-  const semesters = ['HK1', 'HK2', 'HK3'];
-  const statuses = [
-    { label: 'Chưa hoàn thành', value: 'incomplete' },
-    { label: 'Đang thực hiện', value: 'in_progress' },
-    { label: 'Hoàn thành', value: 'completed' }
-  ];
+    const [form, setForm] = useState(EMPTY_FORM);
+    const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
 
-  const statColors = ['#3B82F6', '#10B981', '#F59E0B', '#EF4444'];
+    const academicYears = useMemo(
+        () =>
+            Array.from({ length: 7 }, (_, i) => {
+                const y = new Date().getFullYear() + i - 3;
+                return `${y}-${y + 1}`;
+            }),
+        []
+    );
 
-  // ================= FETCH DATA =================
-  const fetchData = async () => {
-    try {
-      const token = await AsyncStorage.getItem('token');
-      if (!token) return router.replace('/login');
-      const headers = { Authorization: `Bearer ${token}` };
-      const [fr, cr, ff, dp, st] = await Promise.all([
-        fetch(`${API_URL}/curriculum`, { headers }),
-        fetch(`${API_URL}/courses`, { headers }),
-        fetch(`${API_URL}/faculties`, { headers }),
-        fetch(`${API_URL}/departments`, { headers }),
-        fetch(`${API_URL}/curriculum/stats/summary`, { headers })
-      ]);
-      const [fd, cd, ffd, dpd, sd] = await Promise.all([fr.json(), cr.json(), ff.json(), dp.json(), st.json()]);
+    const authHeaders = useMemo(
+        () => ({ 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }),
+        [token]
+    );
 
-      if (fd.success) { setFrameworks(fd.data); setFiltered(fd.data); }
-      if (cd.success) setCourses(cd.data);
-      if (ffd.success) setFaculties(ffd.faculties || []);
-      if (dpd.success) setDepartments(dpd.departments || []);
-      if (sd.success) setStats(sd.data);
-    } catch (e) {
-      Alert.alert('Lỗi', 'Không thể tải dữ liệu. Hãy kiểm tra kết nối.');
-    } finally {
-      setLoading(false); setRefreshing(false);
-    }
-  };
+    // ---------- Tải dữ liệu ----------
 
-  useEffect(() => { fetchData(); }, []);
+    const fetchData = useCallback(async () => {
+        if (!token) return;
+        try {
+            const [fr, cr, ff, dp, st] = await Promise.all([
+                fetch(`${API_URL}/curriculum`, { headers: authHeaders }),
+                fetch(`${API_URL}/courses`, { headers: authHeaders }),
+                fetch(`${API_URL}/faculties`, { headers: authHeaders }),
+                fetch(`${API_URL}/departments`, { headers: authHeaders }),
+                fetch(`${API_URL}/curriculum/stats/summary`, { headers: authHeaders }),
+            ]);
+            const [fd, cd, ffd, dpd, sd] = await Promise.all([
+                fr.json(),
+                cr.json(),
+                ff.json(),
+                dp.json(),
+                st.json(),
+            ]);
 
-  // ================= LOGIC LỌC (FILTER) =================
-  useEffect(() => {
-    setFiltered(frameworks.filter(f => {
-      const match = (val: string, filter: string) => !filter || (val && val.toLowerCase().includes(filter.toLowerCase()));
-      const fFacId = typeof f.facultyId === 'object' ? f.facultyId?._id : f.facultyId;
-      const fDeptId = typeof f.departmentId === 'object' ? f.departmentId?._id : f.departmentId;
+            if (fd.success) setFrameworks(fd.data || []);
+            if (cd.success) setCourses(cd.data || []);
+            if (ffd.success) setFaculties(ffd.faculties || ffd.data || []);
+            if (dpd.success) setDepartments(dpd.departments || dpd.data || []);
+            if (sd.success) setStats(sd.data);
+        } catch (e) {
+            await notify('Lỗi', 'Không thể tải dữ liệu. Hãy kiểm tra kết nối.');
+        } finally {
+            setLoading(false);
+            setRefreshing(false);
+        }
+    }, [token, authHeaders]);
 
-      return match(f.programCode, filters.programCode) &&
-        (!filters.facultyId || fFacId === filters.facultyId) &&
-        (!filters.departmentId || fDeptId === filters.departmentId) &&
-        (!filters.semester || String(f.semester) === String(filters.semester)) &&
-        (!filters.academicYear || f.academicYear === filters.academicYear) &&
-        (!filters.status || f.status === filters.status);
-    }));
-  }, [frameworks, filters]);
+    useEffect(() => {
+        fetchData();
+    }, [fetchData]);
 
-  // Cập nhật Ngành trong Form khi chọn Khoa
-  useEffect(() => {
-    setFilteredDepts(form.facultyId ? departments.filter(d => d.facultyId === form.facultyId) : departments);
-  }, [form.facultyId, departments]);
+    // ---------- Lọc ----------
 
-  const resetFilters = () => setFilters({ programCode: '', facultyId: '', departmentId: '', semester: '', academicYear: '', status: '' });
+    const filtered = useMemo(() => {
+        const q = noAccent(filters.search);
 
-  const resetForm = () => {
-    setForm({ courseId: '', programName: '', programCode: '', facultyId: '', departmentId: '', semester: '', academicYear: '', status: 'incomplete', notes: '' });
-    setEditing(null);
-  };
+        return frameworks.filter((f) => {
+            if (q) {
+                const hay = noAccent(`${f.courseCode} ${f.courseName} ${f.programName}`);
+                if (!hay.includes(q)) return false;
+            }
+            if (
+                filters.programCode &&
+                !f.programCode?.toLowerCase().includes(filters.programCode.toLowerCase())
+            )
+                return false;
+            if (filters.facultyId && getId(f.facultyId) !== filters.facultyId) return false;
+            if (filters.departmentId && getId(f.departmentId) !== filters.departmentId)
+                return false;
+            if (filters.semester && f.semester !== filters.semester) return false;
+            if (filters.academicYear && f.academicYear !== filters.academicYear) return false;
+            return true;
+        });
+    }, [frameworks, filters]);
 
-  // ================= THÊM / SỬA (SAVE) =================
-  const handleSave = async () => {
-    const { courseId, programName, programCode, facultyId, departmentId, semester, academicYear, status, notes } = form;
-    if (!courseId || !programName.trim() || !programCode.trim() || !facultyId || !departmentId || !semester || !academicYear) {
-      return Alert.alert('Lỗi', 'Vui lòng điền đầy đủ các thông tin có dấu *');
-    }
-    try {
-      const token = await AsyncStorage.getItem('token');
-      const course = courses.find(c => c._id === courseId);
-      const data = {
-        courseId, courseCode: course?.courseCode || '', courseName: course?.courseName || '',
-        credits: course?.credits || 0, programName: programName.trim(), programCode: programCode.trim(),
-        facultyId, departmentId, semester, academicYear, status, notes: notes.trim()
-      };
+    /** Gom theo (năm học, học kỳ) — khung trải nhiều năm nên gom mỗi học kỳ là lẫn */
+    const groups = useMemo(() => {
+        const map = new Map<string, Framework[]>();
+        for (const item of filtered) {
+            const key = `${item.academicYear || '?'} · ${item.semester || '?'}`;
+            if (!map.has(key)) map.set(key, []);
+            map.get(key)!.push(item);
+        }
+        return [...map.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+    }, [filtered]);
 
-      const url = editing ? `${API_URL}/curriculum/${editing._id}` : `${API_URL}/curriculum`;
-      const res = await fetch(url, {
-        method: editing ? 'PUT' : 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify(data)
-      });
-      const result = await res.json();
+    /** Ngành lọc theo khoa đang chọn ở BỘ LỌC */
+    const filterDepts = useMemo(
+        () =>
+            filters.facultyId
+                ? departments.filter((d) => getId(d.facultyId) === filters.facultyId)
+                : departments,
+        [departments, filters.facultyId]
+    );
 
-      if (result.success) {
-        Alert.alert('Thành công', editing ? 'Cập nhật thành công' : 'Thêm thành công');
+    /** Ngành lọc theo khoa đang chọn trong FORM */
+    const formDepts = useMemo(
+        () =>
+            form.facultyId
+                ? departments.filter((d) => getId(d.facultyId) === form.facultyId)
+                : departments,
+        [departments, form.facultyId]
+    );
+
+    const filteredCredits = useMemo(
+        () => filtered.reduce((s, f) => s + (Number(f.credits) || 0), 0),
+        [filtered]
+    );
+
+    // ---------- Thêm / sửa ----------
+
+    const openAdd = () => {
+        setEditing(null);
+        setForm(EMPTY_FORM);
+        setModalVisible(true);
+    };
+
+    const openEdit = (item: Framework) => {
+        setEditing(item);
+        setForm({
+            courseId: getId(item.courseId),
+            programName: item.programName,
+            programCode: item.programCode,
+            facultyId: getId(item.facultyId),
+            departmentId: getId(item.departmentId),
+            semester: item.semester,
+            academicYear: item.academicYear,
+            notes: item.notes || '',
+        });
+        setModalVisible(true);
+    };
+
+    const closeModal = () => {
         setModalVisible(false);
-        resetForm();
-        fetchData();
-      } else {
-        Alert.alert('Lỗi', result.message);
-      }
-    } catch (e) { Alert.alert('Lỗi', 'Không thể kết nối đến server'); }
-  };
+        setEditing(null);
+        setForm(EMPTY_FORM);
+    };
 
-  // ================= XÓA (DELETE) =================
-  const handleDelete = async (item: CurriculumFramework) => {
-    const ok = await confirmAction('Xác nhận', `Xóa chương trình "${item.programName}"?`, 'Xóa');
-    if (!ok) return;
+    const handleSave = async () => {
+        const f = form;
+        if (
+            !f.courseId ||
+            !f.programName.trim() ||
+            !f.programCode.trim() ||
+            !f.facultyId ||
+            !f.departmentId ||
+            !f.semester ||
+            !f.academicYear
+        ) {
+            return notify('Thiếu thông tin', 'Vui lòng điền đầy đủ các ô có dấu *');
+        }
 
-    try {
-      const token = await AsyncStorage.getItem('token');
-      const res = await fetch(`${API_URL}/curriculum/${item._id}`, {
-        method: 'DELETE',
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      const result = await res.json();
+        setSaving(true);
+        try {
+            const url = editing ? `${API_URL}/curriculum/${editing._id}` : `${API_URL}/curriculum`;
+            const res = await fetch(url, {
+                method: editing ? 'PUT' : 'POST',
+                headers: authHeaders,
+                body: JSON.stringify({
+                    courseId: f.courseId,
+                    programName: f.programName.trim(),
+                    programCode: f.programCode.trim().toUpperCase(),
+                    facultyId: f.facultyId,
+                    departmentId: f.departmentId,
+                    semester: f.semester,
+                    academicYear: f.academicYear,
+                    notes: f.notes.trim(),
+                }),
+            });
+            const result = await res.json();
 
-      if (result.success) {
-        await notify('Thành công', 'Xóa thành công');
-        fetchData();
-      } else {
-        await notify('Lỗi', result.message || 'Không thể xóa chương trình');
-      }
-    } catch (e) {
-      await notify('Lỗi', 'Không thể kết nối đến server');
+            if (result.success) {
+                await notify('Thành công', editing ? 'Đã cập nhật' : 'Đã thêm vào chương trình');
+                closeModal();
+                fetchData();
+            } else {
+                await notify('Không lưu được', result.message || 'Máy chủ từ chối yêu cầu');
+            }
+        } catch (e) {
+            await notify('Lỗi', 'Không thể kết nối đến máy chủ');
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    const handleDelete = async (item: Framework) => {
+        const ok = await confirmAction(
+            'Xác nhận xoá',
+            `Gỡ môn "${item.courseName}" khỏi chương trình ${item.programCode}?`,
+            'Xoá'
+        );
+        if (!ok) return;
+
+        try {
+            const res = await fetch(`${API_URL}/curriculum/${item._id}`, {
+                method: 'DELETE',
+                headers: authHeaders,
+            });
+            const result = await res.json();
+
+            if (result.success) {
+                await notify('Thành công', 'Đã gỡ khỏi chương trình');
+                fetchData();
+            } else {
+                await notify('Không xoá được', result.message || 'Máy chủ từ chối yêu cầu');
+            }
+        } catch (e) {
+            await notify('Lỗi', 'Không thể kết nối đến máy chủ');
+        }
+    };
+
+    // ---------- Render ----------
+
+    if (loading) {
+        return (
+            <View style={styles.container}>
+                <AppHeader title="Chương trình khung" backFallback="/admin/dashboard" />
+                <View style={styles.loadingContainer}>
+                    <ActivityIndicator size="large" color="#214D8A" />
+                    <Text style={styles.loadingText}>Đang tải dữ liệu...</Text>
+                </View>
+            </View>
+        );
     }
-  };
 
-  const getStatusConfig = (s: string) => ({
-    completed: { label: '✅ Hoàn thành', color: '#10B981' },
-    in_progress: { label: '🔄 Đang thực hiện', color: '#F59E0B' },
-    incomplete: { label: '⏳ Chưa hoàn thành', color: '#EF4444' }
-  }[s] || { label: '⏳ Chưa hoàn thành', color: '#EF4444' });
+    const hasFilter = Object.values(filters).some(Boolean);
 
-  if (loading) return <View style={styles.loadingContainer}><ActivityIndicator size="large" color="#3B82F6" /><Text style={styles.loadingText}>Đang tải dữ liệu...</Text></View>;
-  const groupedFrameworks = filtered.reduce((acc, item) => {
-    const sem = item.semester || 'Chưa xếp loại';
-    if (!acc[sem]) acc[sem] = [];
-    acc[sem].push(item);
-    return acc;
-  }, {} as Record<string, typeof filtered>);
-  const sortedSemesters = Object.keys(groupedFrameworks).sort((a, b) => a.localeCompare(b));
-  return (
-    <View style={styles.container}>
-      <AppHeader
-  title="Chương trình khung"
-  backFallback="/admin/dashboard"
-  actions={[
-    {
-      icon: showFilters ? 'filter' : 'filter-outline',
-      onPress: () => setShowFilters(!showFilters),
-    },
-    {
-      icon: 'add-circle',
-      onPress: () => { resetForm(); setModalVisible(true); },
-    },
-  ]}
-/>
+    return (
+          <SafeAreaView style={styles.safeContainer} edges={['top', 'right']}> 
+        <View style={styles.container}>
+            <AppHeader
+                title="Chương trình khung"
+                backFallback="/admin/dashboard"
+                actions={[
+                    {
+                        icon: showFilters ? 'filter' : 'filter-outline',
+                        onPress: () => setShowFilters((v) => !v),
+                    },
+                    { icon: 'add-circle', onPress: openAdd },
+                ]}
+            />
 
-      <View style={styles.statsContainer}>
-        {['total', 'completed', 'inProgress', 'incomplete'].map((key, i, arr) => (
-          <View key={key} style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
-            <View style={styles.statItem}>
-              <Text style={[styles.statNumber, { color: statColors[i] }]}>{stats[key as keyof typeof stats]}</Text>
-              <Text style={styles.statLabel}>{i === 0 ? 'Tổng HP' : i === 1 ? 'Hoàn thành' : i === 2 ? 'Đang học' : 'Chưa hoàn'}</Text>
-            </View>
-            {i < arr.length - 1 ? <View style={styles.statDivider} /> : null}
-          </View>
-        ))}
-        <View style={styles.statItem}>
-          <Text style={[styles.statNumber, { color: '#8B5CF6' }]}>{stats.completionRate}%</Text>
-          <Text style={styles.statLabel}>Tỷ lệ</Text>
-        </View>
-      </View>
-
-      {showFilters ? (
-        <View style={styles.filterContainer}>
-          {[
-            [
-              {
-                label: 'Mã CT',
-                key: 'programCode' as const,
-                items: frameworks,
-                labelKey: 'programCode' as const,
-                valueKey: 'programCode' as const
-              },
-              { label: 'Khoa', key: 'facultyId' as const, items: faculties, labelKey: 'name' as const, valueKey: '_id' as const }
-            ],
-            [
-              {
-                label: 'Ngành', key: 'departmentId' as const,
-                items: departments.filter(d => !filters.facultyId || d.facultyId === filters.facultyId),
-                labelKey: 'name' as const, valueKey: '_id' as const
-              },
-              { label: 'Học kỳ', key: 'semester' as const, items: semesters }
-            ],
-            [
-              { label: 'Năm học', key: 'academicYear' as const, items: academicYears },
-              { label: 'Trạng thái', key: 'status' as const, items: statuses, labelKey: 'label' as const, valueKey: 'value' as const }
-            ]
-          ].map((row, ri) => (
-            <View key={`row-${ri}`} style={styles.filterRow}>
-              {row.map((item: FilterRowItem) => {
-                const { label, key, items } = item;
-                const labelKey = item.labelKey || 'label';
-                const valueKey = item.valueKey || 'value';
-
-                return (
-                  <View key={`group-${key}`} style={styles.filterGroup}>
-                    <Text style={styles.filterLabel}>{label}</Text>
-                    <View style={styles.pickerWrapper}>
-                      <Picker
-                        selectedValue={filters[key]}
-                        onValueChange={v => {
-                          if (key === 'facultyId') setFilters(p => ({ ...p, facultyId: v, departmentId: '' }));
-                          else setFilters(p => ({ ...p, [key]: v }));
-                        }}
-                        style={styles.picker}
-                      >
-                        <Picker.Item label="Tất cả" value="" />
-                        {items?.map((opt: any, index: number) => {
-                          const optLabel = typeof opt === 'object' ? (opt[labelKey] || opt.name || opt.code || 'N/A') : String(opt);
-                          const optValue = typeof opt === 'object' ? (opt[valueKey] || opt._id) : opt;
-                          const optKey = typeof opt === 'object' ? (opt._id || opt.value || opt.code || `item-${index}`) : String(opt);
-                          return <Picker.Item key={optKey} label={optLabel} value={optValue} />;
-                        })}
-                      </Picker>
+            {/* ===== Thống kê ===== */}
+            <View style={styles.statsContainer}>
+                {[
+                    { value: stats.total, label: 'Học phần', color: '#214D8A' },
+                    { value: stats.totalCredits, label: 'Tín chỉ', color: '#10B981' },
+                    { value: stats.programCount, label: 'Chương trình', color: '#8B5CF6' },
+                    { value: stats.avgCreditsPerCourse, label: 'TC/môn', color: '#F59E0B' },
+                ].map((s, i, arr) => (
+                    <View key={s.label} style={styles.statWrap}>
+                        <View style={styles.statItem}>
+                            <Text style={[styles.statNumber, { color: s.color }]}>{s.value}</Text>
+                            <Text style={styles.statLabel}>{s.label}</Text>
+                        </View>
+                        {i < arr.length - 1 ? <View style={styles.statDivider} /> : null}
                     </View>
-                  </View>
-                );
-              })}
+                ))}
             </View>
-          ))}
-          <View style={styles.filterActions}>
-            <TouchableOpacity onPress={resetFilters}>
-              <Text style={styles.clearFilterText}>Xóa bộ lọc</Text>
-            </TouchableOpacity>
-            <Text style={styles.filterResultText}>{filtered.length} / {frameworks.length} HP</Text>
-          </View>
-        </View>
-      ) : null}
 
-      <ScrollView refreshControl={<RefreshControl refreshing={refreshing} onRefresh={fetchData} />}>
-        <View style={styles.sectionContainer}>
-          <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>📚 Danh sách học phần</Text>
-            <Text style={styles.courseCount}>{filtered.length} HP</Text>
-          </View>
-
-          {filtered.length === 0 ? (
-            <View style={styles.emptyContainer}>
-              <Ionicons name="folder-open-outline" size={72} color="#CBD5E1" />
-              <Text style={styles.emptyText}>Không tìm thấy học phần</Text>
-              <Text style={styles.emptySubText}>Thử thay đổi lại bộ lọc hoặc bấm + để thêm</Text>
+            {/* ===== Ô tìm luôn hiện ===== */}
+            <View style={styles.searchBar}>
+                <Ionicons name="search" size={17} color="#8a94a6" />
+                <TextInput
+                    style={styles.searchInput}
+                    placeholder="Tìm theo tên hoặc mã môn..."
+                    placeholderTextColor="#b0b8c6"
+                    value={filters.search}
+                    onChangeText={(v) => setFilters((p) => ({ ...p, search: v }))}
+                />
+                {filters.search ? (
+                    <TouchableOpacity onPress={() => setFilters((p) => ({ ...p, search: '' }))}>
+                        <Ionicons name="close-circle" size={17} color="#b0b8c6" />
+                    </TouchableOpacity>
+                ) : null}
             </View>
-          ) : (
-            // DUYỆT QUA TỪNG HỌC KỲ
-            sortedSemesters.map(semester => (
-              <View key={`sem-${semester}`}>
 
-                {/* HEADER HỌC KỲ */}
-                <View style={styles.semesterGroupHeader}>
-                  <Ionicons name="school" size={20} color="#8B5CF6" />
-                  <Text style={styles.semesterGroupTitle}>
-                    {semester.includes('HK') ? `Học kỳ ${semester.replace('HK', '')}` : semester}
-                  </Text>
-                  <View style={styles.semesterBadge}>
-                    <Text style={styles.semesterBadgeText}>{groupedFrameworks[semester].length} HP</Text>
-                  </View>
-                </View>
-
-                {/* DANH SÁCH MÔN TRONG HỌC KỲ ĐÓ */}
-                {groupedFrameworks[semester].map(item => {
-                  const cfg = getStatusConfig(item.status);
-                  return (
-                    <View key={item._id} style={[styles.frameworkCard, { borderLeftColor: cfg.color }]}>
-                      <View style={styles.cardHeader}>
-                        <View style={styles.cardHeaderLeft}>
-                          <Text style={styles.programCode}>{item.programCode}</Text>
-                          <View style={[styles.statusBadge, { backgroundColor: cfg.color + '15' }]}>
-                            <Text style={[styles.statusText, { color: cfg.color }]}>{cfg.label}</Text>
-                          </View>
+            {/* ===== Bộ lọc ===== */}
+            {showFilters ? (
+                <View style={styles.filterContainer}>
+                    <View style={styles.filterRow}>
+                        <View style={styles.filterGroup}>
+                            <Text style={styles.filterLabel}>Khoa</Text>
+                            <View style={styles.pickerWrapper}>
+                                <Picker
+                                    selectedValue={filters.facultyId}
+                                    onValueChange={(v) =>
+                                        setFilters((p) => ({
+                                            ...p,
+                                            facultyId: String(v),
+                                            departmentId: '',
+                                        }))
+                                    }
+                                    style={styles.picker}
+                                >
+                                    <Picker.Item label="Tất cả" value="" />
+                                    {faculties.map((f) => (
+                                        <Picker.Item key={f._id} label={f.name} value={f._id} />
+                                    ))}
+                                </Picker>
+                            </View>
                         </View>
-                        <View style={styles.cardActions}>
-                          <TouchableOpacity onPress={() => {
-                            setEditing(item);
-                            setForm({
-                              courseId: getId(item.courseId), programName: item.programName, programCode: item.programCode,
-                              facultyId: getId(item.facultyId), departmentId: getId(item.departmentId),
-                              semester: item.semester, academicYear: item.academicYear, status: item.status, notes: item.notes || ''
-                            });
-                            setModalVisible(true);
-                          }}>
-                            <Ionicons name="pencil-outline" size={20} color="#3B82F6" />
-                          </TouchableOpacity>
-                          <TouchableOpacity onPress={() => handleDelete(item)}>
-                            <Ionicons name="trash-outline" size={20} color="#EF4444" />
-                          </TouchableOpacity>
+
+                        <View style={styles.filterGroup}>
+                            <Text style={styles.filterLabel}>Ngành</Text>
+                            <View style={styles.pickerWrapper}>
+                                <Picker
+                                    selectedValue={filters.departmentId}
+                                    onValueChange={(v) =>
+                                        setFilters((p) => ({ ...p, departmentId: String(v) }))
+                                    }
+                                    style={styles.picker}
+                                >
+                                    <Picker.Item label="Tất cả" value="" />
+                                    {filterDepts.map((d) => (
+                                        <Picker.Item key={d._id} label={d.name} value={d._id} />
+                                    ))}
+                                </Picker>
+                            </View>
                         </View>
-                      </View>
+                    </View>
 
-                      <Text style={styles.programName}>{item.programName}</Text>
+                    <View style={styles.filterRow}>
+                        <View style={styles.filterGroup}>
+                            <Text style={styles.filterLabel}>Học kỳ</Text>
+                            <View style={styles.pickerWrapper}>
+                                <Picker
+                                    selectedValue={filters.semester}
+                                    onValueChange={(v) =>
+                                        setFilters((p) => ({ ...p, semester: String(v) }))
+                                    }
+                                    style={styles.picker}
+                                >
+                                    <Picker.Item label="Tất cả" value="" />
+                                    {SEMESTERS.map((s) => (
+                                        <Picker.Item key={s} label={s} value={s} />
+                                    ))}
+                                </Picker>
+                            </View>
+                        </View>
 
-                      <View style={styles.courseInfo}>
-                        <View style={styles.infoItem}><Ionicons name="book-outline" size={16} color="#3B82F6" /><Text style={styles.infoText}>{typeof item.courseId === 'object' ? item.courseId?.courseCode : item.courseCode}</Text></View>
-                        <View style={styles.infoItem}><Ionicons name="star-outline" size={16} color="#F59E0B" /><Text style={styles.infoText}>{typeof item.courseId === 'object' ? item.courseId?.credits : item.credits} TC</Text></View>
-                        <View style={styles.infoItem}><Ionicons name="business-outline" size={16} color="#8B5CF6" /><Text style={styles.infoText}>{getCode(item.facultyId)}</Text></View>
-                      </View>
+                        <View style={styles.filterGroup}>
+                            <Text style={styles.filterLabel}>Năm học</Text>
+                            <View style={styles.pickerWrapper}>
+                                <Picker
+                                    selectedValue={filters.academicYear}
+                                    onValueChange={(v) =>
+                                        setFilters((p) => ({ ...p, academicYear: String(v) }))
+                                    }
+                                    style={styles.picker}
+                                >
+                                    <Picker.Item label="Tất cả" value="" />
+                                    {academicYears.map((y) => (
+                                        <Picker.Item key={y} label={y} value={y} />
+                                    ))}
+                                </Picker>
+                            </View>
+                        </View>
+                    </View>
 
-                      <View style={styles.courseInfo}>
-                        <View style={styles.infoItem}><Ionicons name="time-outline" size={16} color="#EC4899" /><Text style={styles.infoText}>{item.academicYear}</Text></View>
-                        <View style={styles.infoItem}><Ionicons name="folder-open-outline" size={16} color="#F97316" /><Text style={styles.infoText}>{getCode(item.departmentId)}</Text></View>
-                        {item.completedDate ? (
-                          <View style={styles.infoItem}>
-                            <Ionicons name="checkmark-done-circle" size={16} color="#10B981" />
-                            <Text style={[styles.infoText, { color: '#10B981', fontWeight: '600' }]}>{new Date(item.completedDate).toLocaleDateString('vi-VN')}</Text>
-                          </View>
-                        ) : null}
-                      </View>
-
-                      {item.notes ? (
-                        <Text style={styles.notesText} numberOfLines={2}>💡 {item.notes}</Text>
-                      ) : null}
-
-                      <View style={styles.cardFooter}>
-                        <TouchableOpacity style={[styles.statusButton, item.status === 'completed' ? styles.statusButtonCompleted : undefined]} onPress={() => {
-                          const ns = item.status === 'completed' ? 'incomplete' : 'completed';
-                          (async () => {
-                            try {
-                              const token = await AsyncStorage.getItem('token');
-                              const res = await fetch(`${API_URL}/curriculum/${item._id}/status`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ status: ns }) });
-                              const result = await res.json();
-                              if (result.success) { Alert.alert('Thành công', 'Cập nhật trạng thái thành công'); fetchData(); }
-                            } catch (e) { Alert.alert('Lỗi', 'Không thể cập nhật'); }
-                          })();
-                        }}>
-                          <Ionicons name={item.status === 'completed' ? 'checkmark-circle' : 'ellipse-outline'} size={18} color={item.status === 'completed' ? '#10B981' : '#94A3B8'} />
-                          <Text style={[styles.statusButtonText, item.status === 'completed' ? styles.statusButtonTextCompleted : undefined]}>
-                            {item.status === 'completed' ? 'Đã hoàn thành' : 'Đánh dấu hoàn thành'}
-                          </Text>
+                    <View style={styles.filterActions}>
+                        <TouchableOpacity onPress={() => setFilters(EMPTY_FILTERS)}>
+                            <Text style={styles.clearFilterText}>Xoá bộ lọc</Text>
                         </TouchableOpacity>
-                      </View>
+                        <Text style={styles.filterResultText}>
+                            {filtered.length} / {frameworks.length} học phần
+                        </Text>
                     </View>
-                  );
-                })}
-              </View>
-            ))
-          )}
-        </View>
-      </ScrollView>
-
-      {/* ================= MODAL THÊM / SỬA MỚI TOANH ================= */}
-      <Modal visible={modalVisible} transparent animationType="slide" onRequestClose={() => { setModalVisible(false); resetForm(); }}>
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
-            <Text style={styles.modalTitle}>{editing ? 'Sửa học phần' : 'Thêm học phần mới'}</Text>
-            <Text style={styles.modalSubtitle}>Điền đầy đủ các thông tin bên dưới</Text>
-
-            <ScrollView style={{ width: '100%' }} showsVerticalScrollIndicator={false}>
-
-              <TextInput style={styles.modalInput} placeholder="Tên chương trình khung *" value={form.programName} onChangeText={v => setForm(p => ({ ...p, programName: v }))} />
-              <TextInput style={styles.modalInput} placeholder="Mã chương trình khung *" value={form.programCode} onChangeText={v => setForm(p => ({ ...p, programCode: v }))} />
-
-              {/* Môn Học */}
-              <View style={styles.pickerWrapper}>
-                <Picker selectedValue={form.courseId} onValueChange={v => setForm(p => ({ ...p, courseId: v }))} style={styles.picker}>
-                  <Picker.Item label="Chọn môn học *" value="" color="#94A3B8" />
-                  {courses.map(c => <Picker.Item key={c._id} label={`${c.courseCode} - ${c.courseName} (${c.credits} TC)`} value={c._id} />)}
-                </Picker>
-              </View>
-
-              {/* Dòng đôi: Khoa & Ngành */}
-              <View style={styles.modalRow}>
-                <View style={[styles.pickerWrapper, styles.modalInputHalf]}>
-                  <Picker selectedValue={form.facultyId} onValueChange={v => { setForm(p => ({ ...p, facultyId: v, departmentId: '' })); }} style={styles.picker}>
-                    <Picker.Item label="Chọn Khoa *" value="" color="#94A3B8" />
-                    {faculties.map(f => <Picker.Item key={f._id} label={f.name} value={f._id} />)}
-                  </Picker>
                 </View>
-                <View style={[styles.pickerWrapper, styles.modalInputHalf]}>
-                  <Picker selectedValue={form.departmentId} onValueChange={v => setForm(p => ({ ...p, departmentId: v }))} style={styles.picker}>
-                    <Picker.Item label="Chọn Ngành *" value="" color="#94A3B8" />
-                    {filteredDepts.map(d => <Picker.Item key={d._id} label={d.name} value={d._id} />)}
-                  </Picker>
+            ) : null}
+
+            {/* ===== Danh sách ===== */}
+            <ScrollView
+                refreshControl={
+                    <RefreshControl
+                        refreshing={refreshing}
+                        onRefresh={() => {
+                            setRefreshing(true);
+                            fetchData();
+                        }}
+                    />
+                }
+                contentContainerStyle={{ paddingBottom: 28 }}
+            >
+                <View style={styles.sectionHeader}>
+                    <Text style={styles.sectionTitle}>Danh sách học phần</Text>
+                    <Text style={styles.courseCount}>
+                        {filtered.length} HP · {filteredCredits} TC
+                    </Text>
                 </View>
-              </View>
 
-              {/* Dòng đôi: Học kỳ & Năm học */}
-              <View style={styles.modalRow}>
-                <View style={[styles.pickerWrapper, styles.modalInputHalf]}>
-                  <Picker selectedValue={form.semester} onValueChange={v => setForm(p => ({ ...p, semester: v }))} style={styles.picker}>
-                    <Picker.Item label="Học kỳ *" value="" color="#94A3B8" />
-                    {semesters.map(s => <Picker.Item key={s} label={s} value={s} />)}
-                  </Picker>
-                </View>
-                <View style={[styles.pickerWrapper, styles.modalInputHalf]}>
-                  <Picker selectedValue={form.academicYear} onValueChange={v => setForm(p => ({ ...p, academicYear: v }))} style={styles.picker}>
-                    <Picker.Item label="Năm học *" value="" color="#94A3B8" />
-                    {academicYears.map(y => <Picker.Item key={y} label={y} value={y} />)}
-                  </Picker>
-                </View>
-              </View>
+                {filtered.length === 0 ? (
+                    <View style={styles.emptyContainer}>
+                        <Ionicons name="folder-open-outline" size={60} color="#c3d0e4" />
+                        <Text style={styles.emptyText}>
+                            {hasFilter ? 'Không khớp bộ lọc nào' : 'Chưa có học phần nào'}
+                        </Text>
+                        <Text style={styles.emptySubText}>
+                            {hasFilter
+                                ? 'Thử bỏ bớt điều kiện lọc'
+                                : 'Bấm dấu + ở góc trên để thêm môn đầu tiên'}
+                        </Text>
+                    </View>
+                ) : (
+                    groups.map(([key, items]) => {
+                        const credits = items.reduce((s, i) => s + (Number(i.credits) || 0), 0);
+                        return (
+                            <View key={key}>
+                                <View style={styles.groupHeader}>
+                                    <Ionicons name="school" size={17} color="#214D8A" />
+                                    <Text style={styles.groupTitle}>{key}</Text>
+                                    <View style={styles.groupBadge}>
+                                        <Text style={styles.groupBadgeText}>
+                                            {items.length} HP · {credits} TC
+                                        </Text>
+                                    </View>
+                                </View>
 
-              {/* Trạng thái */}
-              <View style={styles.pickerWrapper}>
-                <Picker selectedValue={form.status} onValueChange={v => setForm(p => ({ ...p, status: v }))} style={styles.picker}>
-                  {statuses.map(s => <Picker.Item key={s.value} label={`Trạng thái: ${s.label}`} value={s.value} />)}
-                </Picker>
-              </View>
+                                {items.map((item) => (
+                                    <View key={item._id} style={styles.card}>
+                                        <View style={styles.cardHeader}>
+                                            <View style={{ flex: 1 }}>
+                                                <Text style={styles.courseName} numberOfLines={2}>
+                                                    {item.courseName}
+                                                </Text>
+                                                <Text style={styles.courseCode}>
+                                                    {item.courseCode} · {item.credits} tín chỉ
+                                                </Text>
+                                            </View>
 
-              <TextInput style={[styles.modalInput, styles.textArea]} placeholder="Ghi chú thêm..." value={form.notes} onChangeText={v => setForm(p => ({ ...p, notes: v }))} multiline numberOfLines={3} />
+                                            <View style={styles.cardActions}>
+                                                <TouchableOpacity
+                                                    onPress={() => openEdit(item)}
+                                                    hitSlop={8}
+                                                >
+                                                    <Ionicons
+                                                        name="pencil-outline"
+                                                        size={19}
+                                                        color="#214D8A"
+                                                    />
+                                                </TouchableOpacity>
+                                                <TouchableOpacity
+                                                    onPress={() => handleDelete(item)}
+                                                    hitSlop={8}
+                                                >
+                                                    <Ionicons
+                                                        name="trash-outline"
+                                                        size={19}
+                                                        color="#EF4444"
+                                                    />
+                                                </TouchableOpacity>
+                                            </View>
+                                        </View>
 
+                                        <View style={styles.metaRow}>
+                                            <View style={styles.metaChip}>
+                                                <Text style={styles.metaChipText}>
+                                                    {item.programCode}
+                                                </Text>
+                                            </View>
+                                            <Text style={styles.metaText} numberOfLines={1}>
+                                                {getName(item.departmentId) ||
+                                                    getCode(item.departmentId)}
+                                            </Text>
+                                        </View>
+
+                                        {item.notes ? (
+                                            <Text style={styles.notesText} numberOfLines={2}>
+                                                {item.notes}
+                                            </Text>
+                                        ) : null}
+                                    </View>
+                                ))}
+                            </View>
+                        );
+                    })
+                )}
             </ScrollView>
 
-            <View style={styles.modalButtons}>
-              <TouchableOpacity style={[styles.modalButton, styles.cancelButton]} onPress={() => { setModalVisible(false); resetForm(); }}>
-                <Text style={styles.cancelButtonText}>Hủy</Text>
-              </TouchableOpacity>
-              <TouchableOpacity style={[styles.modalButton, styles.confirmButton]} onPress={handleSave}>
-                <Text style={styles.confirmButtonText}>{editing ? 'Cập nhật' : 'Thêm mới'}</Text>
-              </TouchableOpacity>
-            </View>
+            {/* ===== Modal thêm / sửa ===== */}
+            <Modal
+                visible={modalVisible}
+                transparent
+                animationType="slide"
+                onRequestClose={closeModal}
+            >
+                <View style={styles.modalOverlay}>
+                    <View style={styles.modalContent}>
+                        <Text style={styles.modalTitle}>
+                            {editing ? 'Sửa học phần' : 'Thêm học phần'}
+                        </Text>
+                        <Text style={styles.modalSubtitle}>
+                            Các ô có dấu * là bắt buộc
+                        </Text>
 
-          </View>
+                        <ScrollView style={{ width: '100%' }} showsVerticalScrollIndicator={false}>
+                            <TextInput
+                                style={styles.modalInput}
+                                placeholder="Tên chương trình *"
+                                placeholderTextColor="#b0b8c6"
+                                value={form.programName}
+                                onChangeText={(v) => setForm((p) => ({ ...p, programName: v }))}
+                            />
+                            <TextInput
+                                style={styles.modalInput}
+                                placeholder="Mã chương trình * (vd: KTPM2023)"
+                                placeholderTextColor="#b0b8c6"
+                                autoCapitalize="characters"
+                                value={form.programCode}
+                                onChangeText={(v) => setForm((p) => ({ ...p, programCode: v }))}
+                            />
+
+                            <View style={styles.pickerWrapper}>
+                                <Picker
+                                    selectedValue={form.courseId}
+                                    onValueChange={(v) =>
+                                        setForm((p) => ({ ...p, courseId: String(v) }))
+                                    }
+                                    style={styles.picker}
+                                >
+                                    <Picker.Item label="Chọn môn học *" value="" color="#94A3B8" />
+                                    {courses.map((c) => (
+                                        <Picker.Item
+                                            key={c._id}
+                                            label={`${c.courseCode} — ${c.courseName} (${c.credits} TC)`}
+                                            value={c._id}
+                                        />
+                                    ))}
+                                </Picker>
+                            </View>
+
+                            <View style={styles.modalRow}>
+                                <View style={[styles.pickerWrapper, styles.modalHalf]}>
+                                    <Picker
+                                        selectedValue={form.facultyId}
+                                        onValueChange={(v) =>
+                                            setForm((p) => ({
+                                                ...p,
+                                                facultyId: String(v),
+                                                departmentId: '',
+                                            }))
+                                        }
+                                        style={styles.picker}
+                                    >
+                                        <Picker.Item label="Khoa *" value="" color="#94A3B8" />
+                                        {faculties.map((f) => (
+                                            <Picker.Item key={f._id} label={f.name} value={f._id} />
+                                        ))}
+                                    </Picker>
+                                </View>
+                                <View style={[styles.pickerWrapper, styles.modalHalf]}>
+                                    <Picker
+                                        selectedValue={form.departmentId}
+                                        onValueChange={(v) =>
+                                            setForm((p) => ({ ...p, departmentId: String(v) }))
+                                        }
+                                        style={styles.picker}
+                                    >
+                                        <Picker.Item label="Ngành *" value="" color="#94A3B8" />
+                                        {formDepts.map((d) => (
+                                            <Picker.Item key={d._id} label={d.name} value={d._id} />
+                                        ))}
+                                    </Picker>
+                                </View>
+                            </View>
+
+                            <View style={styles.modalRow}>
+                                <View style={[styles.pickerWrapper, styles.modalHalf]}>
+                                    <Picker
+                                        selectedValue={form.semester}
+                                        onValueChange={(v) =>
+                                            setForm((p) => ({ ...p, semester: String(v) }))
+                                        }
+                                        style={styles.picker}
+                                    >
+                                        <Picker.Item label="Học kỳ *" value="" color="#94A3B8" />
+                                        {SEMESTERS.map((s) => (
+                                            <Picker.Item key={s} label={s} value={s} />
+                                        ))}
+                                    </Picker>
+                                </View>
+                                <View style={[styles.pickerWrapper, styles.modalHalf]}>
+                                    <Picker
+                                        selectedValue={form.academicYear}
+                                        onValueChange={(v) =>
+                                            setForm((p) => ({ ...p, academicYear: String(v) }))
+                                        }
+                                        style={styles.picker}
+                                    >
+                                        <Picker.Item label="Năm học *" value="" color="#94A3B8" />
+                                        {academicYears.map((y) => (
+                                            <Picker.Item key={y} label={y} value={y} />
+                                        ))}
+                                    </Picker>
+                                </View>
+                            </View>
+
+                            <TextInput
+                                style={[styles.modalInput, styles.textArea]}
+                                placeholder="Ghi chú (môn tiên quyết, điều kiện...)"
+                                placeholderTextColor="#b0b8c6"
+                                value={form.notes}
+                                onChangeText={(v) => setForm((p) => ({ ...p, notes: v }))}
+                                multiline
+                                numberOfLines={3}
+                            />
+                        </ScrollView>
+
+                        <View style={styles.modalButtons}>
+                            <TouchableOpacity
+                                style={[styles.modalButton, styles.cancelButton]}
+                                onPress={closeModal}
+                            >
+                                <Text style={styles.cancelButtonText}>Huỷ</Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                                style={[styles.modalButton, styles.confirmButton]}
+                                onPress={handleSave}
+                                disabled={saving}
+                            >
+                                {saving ? (
+                                    <ActivityIndicator color="#fff" size="small" />
+                                ) : (
+                                    <Text style={styles.confirmButtonText}>
+                                        {editing ? 'Cập nhật' : 'Thêm'}
+                                    </Text>
+                                )}
+                            </TouchableOpacity>
+                        </View>
+                    </View>
+                </View>
+            </Modal>
         </View>
-      </Modal>
-
-    </View>
-  );
+        </SafeAreaView>
+    );
 }

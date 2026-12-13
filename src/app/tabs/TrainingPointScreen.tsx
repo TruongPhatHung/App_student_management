@@ -1,16 +1,16 @@
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useNavigation } from 'expo-router';
+import { confirmAction, goBackOr, notify } from '../../utils/confirm';
 import { useEffect, useState } from 'react';
 import {
-  ActivityIndicator,
-  Alert,
-  SafeAreaView,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View
+    ActivityIndicator,
+    SafeAreaView,
+    ScrollView,
+    StyleSheet,
+    Text,
+    TouchableOpacity,
+    View
 } from 'react-native';
 import { styles as globalStyles } from '../../a_styles/style_student_info';
 import { API_URL } from '../../config/api';
@@ -133,7 +133,7 @@ const fetchSemesters = async () => {
 
         setPoint(currentSemesterPoint);
       } else {
-        Alert.alert("Lỗi", "Không thể lấy điểm rèn luyện kỳ này");
+        await notify("Lỗi", "Không thể lấy điểm rèn luyện kỳ này");
       }
     } catch (error) {
       console.error("Lỗi network khi lấy điểm:", error);

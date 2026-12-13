@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router } from 'expo-router';
 import AppHeader from '../../components/AppHeader';
+import Head from 'expo-router/head';
 import { confirmAction, goBackOr, notify } from '../../utils/confirm';
 import React, { useEffect, useState } from 'react';
 import {
@@ -98,32 +99,41 @@ export default function AdminManagement() {
                 }
             });
 
-            const data = await response.json();
-            console.log('📋 Danh sách admin:', data);
+            if (response.status === 401 || response.status === 403) {
+                return await notify('Phiên đăng nhập hết hạn', 'Vui lòng đăng nhập lại.');
+            }
+
+            const text = await response.text();
+            let data;
+            try {
+                data = JSON.parse(text);
+            } catch {
+                console.error('🔴 API /admin không trả JSON:', text.substring(0, 300));
+                return await notify('Lỗi máy chủ', `Mã lỗi ${response.status}. Kiểm tra terminal backend.`);
+            }
 
             if (data.success) {
                 setAdmins(data.admins || []);
             } else {
-                Alert.alert('Lỗi', data.message || 'Không thể tải danh sách admin');
+                await notify('Không tải được', data.message || 'Máy chủ từ chối yêu cầu.');
             }
         } catch (error: any) {
             console.error('❌ Error fetching admins:', error);
-            Alert.alert('Lỗi', 'Không thể kết nối đến server');
+            await notify('Lỗi kết nối', 'Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại.');
         } finally {
             setLoading(false);
         }
     };
-
     // ✅ Tạo Admin mới - Gọi trực tiếp
     const handleCreateAdmin = async () => {
         // Validate
         if (!formData.username || !formData.fullName || !formData.email || !formData.password) {
-            Alert.alert('Lỗi', 'Vui lòng điền đầy đủ thông tin bắt buộc');
+            await notify('Lỗi', 'Vui lòng điền đầy đủ thông tin bắt buộc');
             return;
         }
 
         if (formData.password.length < 5) {
-            Alert.alert('Lỗi', 'Mật khẩu phải có ít nhất 5 ký tự');
+            await notify('Lỗi', 'Mật khẩu phải có ít nhất 5 ký tự');
             return;
         }
 
@@ -143,23 +153,23 @@ export default function AdminManagement() {
             console.log('✅ Tạo admin:', data);
 
             if (data.success) {
-                Alert.alert('Thành công', 'Tạo tài khoản Admin thành công');
+                await notify('Thành công', 'Tạo tài khoản Admin thành công');
                 setShowModal(false);
                 resetForm();
                 fetchAdmins();
             } else {
-                Alert.alert('Lỗi', data.message || 'Không thể tạo admin');
+                await notify('Lỗi', data.message || 'Không thể tạo admin');
             }
         } catch (error) {
             console.error('❌ Error creating admin:', error);
-            Alert.alert('Lỗi', 'Có lỗi xảy ra khi tạo admin');
+            await notify('Lỗi', 'Có lỗi xảy ra khi tạo admin');
         }
     };
 
     // ✅ Cập nhật Admin - Gọi trực tiếp
     const handleUpdateAdmin = async () => {
         if (!editingAdmin?._id) {
-            Alert.alert('Lỗi', 'Không tìm thấy admin để cập nhật');
+            await notify('Lỗi', 'Không tìm thấy admin để cập nhật');
             return;
         }
 
@@ -185,16 +195,16 @@ export default function AdminManagement() {
             console.log('✅ Cập nhật admin:', data);
 
             if (data.success) {
-                Alert.alert('Thành công', 'Cập nhật admin thành công');
+                await notify('Thành công', 'Cập nhật admin thành công');
                 setShowModal(false);
                 resetForm();
                 fetchAdmins();
             } else {
-                Alert.alert('Lỗi', data.message || 'Không thể cập nhật admin');
+                await notify('Lỗi', data.message || 'Không thể cập nhật admin');
             }
         } catch (error) {
             console.error('❌ Error updating admin:', error);
-            Alert.alert('Lỗi', 'Có lỗi xảy ra khi cập nhật admin');
+            await notify('Lỗi', 'Có lỗi xảy ra khi cập nhật admin');
         }
     };
 
@@ -223,14 +233,14 @@ export default function AdminManagement() {
             console.log('🗑️ Xóa admin:', data);
 
             if (data.success) {
-                Alert.alert('Thành công', 'Xóa admin thành công');
+                await notify('Thành công', 'Xóa admin thành công');
                 fetchAdmins();
             } else {
-                Alert.alert('Lỗi', data.message || 'Không thể xóa admin');
+                await notify('Lỗi', data.message || 'Không thể xóa admin');
             }
         } catch (error) {
             console.error('❌ Error deleting admin:', error);
-            Alert.alert('Lỗi', 'Có lỗi xảy ra khi xóa admin');
+            await notify('Lỗi', 'Có lỗi xảy ra khi xóa admin');
         }
     };
 
@@ -266,14 +276,14 @@ export default function AdminManagement() {
             console.log('🔄 Toggle status:', data);
 
             if (data.success) {
-                Alert.alert('Thành công', data.message);
+                await notify('Thành công', data.message);
                 fetchAdmins();
             } else {
-                Alert.alert('Lỗi', data.message || 'Không thể thay đổi trạng thái');
+                await notify('Lỗi', data.message || 'Không thể thay đổi trạng thái');
             }
         } catch (error) {
             console.error('❌ Error toggling status:', error);
-            Alert.alert('Lỗi', 'Có lỗi xảy ra');
+            await notify('Lỗi', 'Có lỗi xảy ra');
         } finally {
             setLoading(false);
         }
@@ -323,15 +333,18 @@ export default function AdminManagement() {
     return (
         <SafeAreaView style={styles.safeContainer} edges={['top', 'right']}>
             <View style={styles.container}>
+                <Head>
+                    <title>Quản lý tài khoản admin</title>
+                </Head>
                 {/* Header */}
-             <AppHeader
-    title={userName.toUpperCase()}
-    subtitle={currentDate}
-    backFallback="/admin/dashboard"
-    actions={[
-        { icon: 'notifications-outline', onPress: () => {}, badge: 3 },
-    ]}
-/>
+                <AppHeader
+                    title={userName.toUpperCase()}
+                    subtitle={currentDate}
+                    backFallback="/admin/dashboard"
+                    actions={[
+                        { icon: 'notifications-outline', onPress: () => { }, badge: 3 },
+                    ]}
+                />
 
                 {/* Body */}
                 <ScrollView style={styles.body} showsVerticalScrollIndicator={false}>

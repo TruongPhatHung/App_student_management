@@ -1,19 +1,19 @@
 // screens/ChangePasswordScreen.tsx
 import { Ionicons } from '@expo/vector-icons';
-import { useState } from 'react';
-import {
-  ActivityIndicator,
-  Alert,
-  SafeAreaView,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View
-} from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router } from 'expo-router';
+import { confirmAction, goBackOr, notify } from '../../../utils/confirm';
+import { useState } from 'react';
+import {
+    ActivityIndicator,
+    SafeAreaView,
+    ScrollView,
+    StyleSheet,
+    Text,
+    TextInput,
+    TouchableOpacity,
+    View
+} from 'react-native';
 import { API_URL } from '../../../config/api';
 
 export default function ChangePasswordScreen() {
@@ -21,6 +21,7 @@ export default function ChangePasswordScreen() {
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [isChanging, setIsChanging] = useState(false);
+  const [loading, setLoading] = useState(false);
   
   // State cho hiện/ẩn mật khẩu
   const [showOldPassword, setShowOldPassword] = useState(false);
@@ -28,69 +29,63 @@ export default function ChangePasswordScreen() {
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
   const handleChangePassword = async () => {
-    // Validation đầy đủ
-    if (!oldPassword || !newPassword || !confirmPassword) {
-      Alert.alert('Thông báo', 'Vui lòng nhập đầy đủ thông tin!');
-      return;
+  if (loading) return;
+
+  if (!oldPassword || !newPassword || !confirmPassword) {
+    return await notify('Thiếu thông tin', 'Điền đủ mật khẩu cũ, mật khẩu mới và xác nhận.');
+  }
+  if (newPassword.length < 6) {
+    return await notify('Mật khẩu quá ngắn', 'Mật khẩu mới cần ít nhất 6 ký tự.');
+  }
+  if (newPassword !== confirmPassword) {
+    return await notify('Xác nhận không khớp', 'Hai ô mật khẩu mới phải giống nhau.');
+  }
+  if (oldPassword === newPassword) {
+    return await notify('Trùng mật khẩu cũ', 'Mật khẩu mới phải khác mật khẩu hiện tại.');
+  }
+
+  setLoading(true);
+  try {
+    const token = await AsyncStorage.getItem('token');
+
+    const response = await fetch(`${API_URL}/auth/change-password`, {
+      method: 'PUT',
+      headers: {
+        'Authorization': `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ oldPassword, newPassword }),
+    });
+
+    const text = await response.text();
+    let data: any = null;
+    try { data = JSON.parse(text); } catch { /* server không trả JSON */ }
+
+    if (response.status === 401 || response.status === 403) {
+      return await notify('Sai mật khẩu', data?.message || 'Mật khẩu hiện tại không đúng.');
     }
 
-    if (newPassword.length < 5) {
-      Alert.alert('Lỗi', 'Mật khẩu mới phải có ít nhất 5 ký tự!');
-      return;
+    if (data?.success) {
+      setOldPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+
+      await notify('Đã đổi mật khẩu', 'Đăng nhập lại bằng mật khẩu mới.');
+
+      await AsyncStorage.removeItem('token');
+      
+      router.replace('/login');
+    } else {
+      if (!data) console.error('🔴 change-password không trả JSON:', text.substring(0, 300));
+      await notify('Không đổi được', data?.message || `Máy chủ trả về mã ${response.status}.`);
     }
-
-    if (newPassword !== confirmPassword) {
-      Alert.alert('Lỗi', 'Mật khẩu mới và xác nhận mật khẩu không khớp!');
-      return;
-    }
-
-    if (oldPassword === newPassword) {
-      Alert.alert('Lỗi', 'Mật khẩu mới phải khác mật khẩu cũ!');
-      return;
-    }
-
-    try {
-      setIsChanging(true);
-      const token = await AsyncStorage.getItem('token');
-
-      // Đổi từ POST thành PUT
-      const response = await fetch(`${API_URL}/auth/change-password`, {
-        method: 'PUT', // 👈 Đã đổi thành PUT
-        headers: {
-          'Authorization': `Bearer ${token}`,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          oldPassword: oldPassword,
-          newPassword: newPassword
-        })
-      });
-
-      const data = await response.json();
-
-      // Xử lý response giống bên admin
-      if (data.success) {
-        Alert.alert('Thành công', 'Đổi mật khẩu thành công!', [
-          { 
-            text: 'OK', 
-            onPress: () => {
-              setOldPassword('');
-              setNewPassword('');
-              setConfirmPassword('');
-              router.back();
-            }
-          }
-        ]);
-      } else {
-        Alert.alert('Lỗi', data.message || 'Mật khẩu cũ không chính xác hoặc có lỗi xảy ra.');
-      }
-    } catch (error) {
-      console.error('Change password error:', error);
-      Alert.alert('Lỗi', 'Không thể kết nối đến máy chủ. Vui lòng thử lại sau.');
-    } finally {
-      setIsChanging(false);
-    }
-  };
+  } catch (error) {
+    console.error('Change password error:', error);
+    await notify('Lỗi kết nối', 'Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại.');
+  } finally {
+    setIsChanging(false);
+  }
+};
 
   const handleBack = () => {
     router.replace('/tabs/ProfileScreen');

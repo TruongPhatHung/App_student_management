@@ -52,6 +52,7 @@ app.get('/api/test', (req, res) => {
 // ============================================
 // ROUTES — mỗi route tự quản lý auth riêng
 // ============================================
+app.use(express.json({ limit: '10mb' }));
 const routes = {
   '/api/auth': 'authRoutes',
   '/api/admin': 'adminRoutes',
@@ -65,7 +66,18 @@ const routes = {
   '/api/feedback': 'feedbackRoutes',
   '/api/curriculum': 'curriculumRoutes',
   '/api/grades': 'gradeRoutes',
+  '/api/training-points': 'trainingPointRoutes',
+  '/api/achievements': 'achievementRoutes',
   '/api/lecturer': 'lecturerRoutes',
+  '/api/student-import': 'studentImportRoutes',
+  '/api/grade-export': 'gradeExportRoutes',
+  '/api/teaching-requests': 'teachingRequestRoutes',
+  '/api/tuition': 'tuitionRoutes',
+  '/api/payments': 'paymentRoutes',
+   '/api/recommendations': 'recommendationRoutes',
+   '/api/notifications': 'notificationRoutes',
+   '/api/search': 'searchRoutes'
+    
 };
 
 for (const [prefix, file] of Object.entries(routes)) {

@@ -1,196 +1,239 @@
-import { API_URL } from "@/config/api";
+// app/tabs/NewsScreen.tsx — Tin tức của trường
+
+import { API_URL } from '@/config/api';
 import { Ionicons } from '@expo/vector-icons';
-import { router } from "expo-router";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from 'react';
 import {
-  ActivityIndicator,
-  FlatList,
-  Image,
-  Linking,
-  SafeAreaView,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View
-} from "react-native";
+    ActivityIndicator,
+    FlatList,
+    Image,
+    Linking,
+    RefreshControl,
+    StyleSheet,
+    Text,
+    TouchableOpacity,
+    View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { styles as globalStyles } from '../../a_styles/style_student_info';
+import AppHeader from '../../components/AppHeader';
+import { SHADOW } from '../../utils/shadow';
 
+interface NewsItem {
+    _id?: string;
+    id?: string;
+    title?: string;
+    description?: string;
+    image?: string;
+    url?: string;
+    publishedAt?: string;
+}
 
+/** '2026-09-18T...' -> '18/09/2026'. Trả nguyên chuỗi nếu không đọc được. */
+const formatDate = (v?: string): string => {
+    if (!v) return '';
+    const d = new Date(v);
+    if (Number.isNaN(d.getTime())) return v;
+    return d.toLocaleDateString('vi-VN', {
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+    });
+};
 
-/**
- * Hiển thị màn hình danh sách tin tức của trường.
- *
- * Component thực hiện tải dữ liệu từ API và hiển thị
- * danh sách tin tức bằng FlatList.
- *
- * @returns {JSX.Element}
- */
 export default function NewsScreen() {
-  const [news, setNews] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+    const [news, setNews] = useState<NewsItem[]>([]);
+    const [loading, setLoading] = useState(true);
+    const [refreshing, setRefreshing] = useState(false);
+    const [error, setError] = useState('');
 
-  useEffect(() => {
-    const fetchNews = async () => {
-      try {
-        setLoading(true);
-        setError(null);
+    const fetchNews = useCallback(async () => {
+        try {
+            setError('');
+            const res = await fetch(`${API_URL}/news`);
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
 
-        // Gọi API từ API_URL trong file api.ts để lấy danh sách tin tức
-        const response = await fetch(`${API_URL}/news`);
-        if (!response.ok) {
-          throw new Error(`HTTP ${response.status}`);
+            const data = await res.json();
+            // Backend có nơi trả mảng trần, có nơi bọc trong { data: [...] }
+            setNews(Array.isArray(data) ? data : data?.data || []);
+        } catch (err: any) {
+            console.log('[News] lỗi:', err?.message);
+            setError('Không tải được tin tức. Kiểm tra kết nối rồi thử lại.');
+            setNews([]);
+        } finally {
+            setLoading(false);
+            setRefreshing(false);
         }
+    }, []);
 
-        const data = await response.json();
-        setNews(Array.isArray(data) ? data : []);
-      } catch (err: any) {
-        console.log("News fetch error:", err);
-        setError("Không thể tải tin tức. Vui lòng kiểm tra backend và kết nối mạng.");
-        setNews([]);
-      } finally {
-        setLoading(false);
-      }
+    useEffect(() => {
+        fetchNews();
+    }, [fetchNews]);
+
+    const openLink = async (url?: string) => {
+        if (!url) return;
+        const ok = await Linking.canOpenURL(url).catch(() => false);
+        if (ok) Linking.openURL(url);
     };
 
-    fetchNews();
-  }, []);
-
-  // nếu đang tải dữ liệu thì hiển thị các component ActivityIndicator và Text thông báo đang tải tin tức
-  if (loading) {
-    return (
-      <View style={{ flex: 1, justifyContent: "center", alignItems: "center", padding: 20 }}>
-        <ActivityIndicator size="large" color="#214D8A" />
-        <Text style={{ marginTop: 10, color: "#666" }}>Đang tải tin tức...</Text>
-      </View>
-    );
-  }
-
-  // nếu có lỗi xảy ra thì hiển thị thông báo lỗi
-  if (error) {
-    return (
-      <View style={{ flex: 1, justifyContent: "center", alignItems: "center", padding: 20 }}>
-        <Text style={{ color: "#c0392b", textAlign: "center" }}>{error}</Text>
-      </View>
-    );
-  }
-
-/**
- * Điều hướng người dùng quay về màn hình chức năng.
- *
- * @returns {void}
- */
-  const handleBack = () => {
-    if (router.canGoBack()) {
-      
-    
-      router.replace('/tabs/AllFeaturesScreen');
-    }
-  };
-  // hiển thị card danh sách tin tức bằng FlatList nếu thành công fetch dữ liệu
-  return (
-    <SafeAreaView style={globalStyles.container}>
-      <View style={globalStyles.header}>
-        <TouchableOpacity onPress={handleBack}>
-          <Ionicons name="arrow-back" size={24} color="#fff" />
-        </TouchableOpacity>
-        <Text style={globalStyles.headerTitle}>Tin tức</Text>
-        <View style={{ width: 24 }} />
-      </View>
-
-      <View style={globalStyles.card}>
-        <FlatList
-          contentContainerStyle={{ paddingBottom: 100 }}
-          data={news}
-          keyExtractor={(_, index) => index.toString()}
-          renderItem={({ item }: any) => (
-            <View style={styles.newsCard}>
-              {item.image ? (
-                <Image source={{ uri: item.image }} style={styles.newsImage} />
-              ) : null}
-
-              <View style={styles.newsContent}>
-                <Text numberOfLines={2} style={styles.newsTitle}>
-                  {item.title}
-                </Text>
-
-                <Text numberOfLines={3} style={styles.newsDescription}>
-                  {item.description}
-                </Text>
-
-                <View style={styles.newsFooter}>
-                  {/*Linking.openURL(item.url)} ==> thư viện này Link thắng về các trang đã fetch ra luôn */}
-                  <TouchableOpacity
-                    onPress={() => Linking.openURL(item.url)}
-                    style={styles.newsButton}
-                  >
-                    <Text style={styles.newsButtonText}>XEM THÊM</Text>
-                  </TouchableOpacity>
-
-                  <Text style={styles.newsDate}>{item.publishedAt}</Text>
-                </View>
-              </View>
+    // Header dựng một lần ở đây, dùng cho cả ba trạng thái — tải, lỗi và
+    // có dữ liệu. Bản cũ trả về View trần khi đang tải nên màn nhảy:
+    // lúc tải không có header, tải xong header mới hiện ra.
+    const frame = (children: React.ReactNode) => (
+        <SafeAreaView style={styles.safeTop} edges={['top']}>
+            <View style={globalStyles.container}>
+                <AppHeader title="Tin tức" backFallback="/tabs/AllFeaturesScreen" />
+                {children}
             </View>
-          )}
+        </SafeAreaView>
+    );
+
+    if (loading) {
+        return frame(
+            <View style={styles.centerBox}>
+                <ActivityIndicator size="large" color="#214D8A" />
+                <Text style={styles.centerText}>Đang tải tin tức...</Text>
+            </View>
+        );
+    }
+
+    if (error) {
+        return frame(
+            <View style={styles.centerBox}>
+                <Ionicons name="cloud-offline-outline" size={52} color="#c3d0e4" />
+                <Text style={styles.errorText}>{error}</Text>
+                <TouchableOpacity
+                    style={styles.retryButton}
+                    onPress={() => {
+                        setLoading(true);
+                        fetchNews();
+                    }}
+                >
+                    <Ionicons name="refresh" size={16} color="#fff" />
+                    <Text style={styles.retryText}>Thử lại</Text>
+                </TouchableOpacity>
+            </View>
+        );
+    }
+
+    return frame(
+        <FlatList
+            style={{ flex: 1 }}
+            contentContainerStyle={styles.listContent}
+            data={news}
+            keyExtractor={(item, index) => String(item._id || item.id || index)}
+            refreshControl={
+                <RefreshControl
+                    refreshing={refreshing}
+                    onRefresh={() => {
+                        setRefreshing(true);
+                        fetchNews();
+                    }}
+                />
+            }
+            ListEmptyComponent={
+                <View style={styles.centerBox}>
+                    <Ionicons name="newspaper-outline" size={52} color="#c3d0e4" />
+                    <Text style={styles.centerText}>Chưa có tin tức nào</Text>
+                </View>
+            }
+            renderItem={({ item }) => (
+                <TouchableOpacity
+                    style={styles.newsCard}
+                    activeOpacity={0.85}
+                    onPress={() => openLink(item.url)}
+                >
+                    {item.image ? (
+                        <Image source={{ uri: item.image }} style={styles.newsImage} />
+                    ) : (
+                        <View style={[styles.newsImage, styles.newsImagePlaceholder]}>
+                            <Ionicons name="image-outline" size={26} color="#c3d0e4" />
+                        </View>
+                    )}
+
+                    <View style={styles.newsContent}>
+                        <Text numberOfLines={2} style={styles.newsTitle}>
+                            {item.title || 'Không có tiêu đề'}
+                        </Text>
+
+                        {item.description ? (
+                            <Text numberOfLines={2} style={styles.newsDescription}>
+                                {item.description}
+                            </Text>
+                        ) : null}
+
+                        <View style={styles.newsFooter}>
+                            <Text style={styles.newsDate}>{formatDate(item.publishedAt)}</Text>
+                            {item.url ? (
+                                <View style={styles.newsLink}>
+                                    <Text style={styles.newsLinkText}>Xem thêm</Text>
+                                    <Ionicons name="chevron-forward" size={13} color="#214D8A" />
+                                </View>
+                            ) : null}
+                        </View>
+                    </View>
+                </TouchableOpacity>
+            )}
         />
-      </View>
-    </SafeAreaView>
-  );
+    );
 }
 
 const styles = StyleSheet.create({
-  newsCard: {
-    flexDirection: "row",
-    backgroundColor: "#fff",
-    marginBottom: 16,
-    padding: 12,
-    borderRadius: 18,
-    shadowColor: "#000",
-    shadowOpacity: 0.08,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 4,
-  },
-  newsImage: {
-    width: 90,
-    height: 90,
-    borderRadius: 14,
-    backgroundColor: "#f0f0f0",
-  },
-  newsContent: {
-    flex: 1,
-    marginLeft: 12,
-    justifyContent: "space-between",
-  },
-  newsTitle: {
-    fontSize: 16,
-    fontWeight: "700",
-    color: "#214D8A",
-  },
-  newsDescription: {
-    marginTop: 4,
-    color: "#555",
-    fontSize: 13,
-  },
-  newsFooter: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginTop: 10,
-  },
-  newsButton: {
-    backgroundColor: "#214D8A",
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 20,
-  },
-  newsButtonText: {
-    color: "#fff",
-    fontSize: 12,
-    fontWeight: "700",
-  },
-  newsDate: {
-    color: "#666",
-    fontSize: 11,
-  },
+    // Chỉ lộ ra ở dải phía trên nốt ruồi, mang màu header
+    safeTop: { flex: 1, backgroundColor: '#214D8A' },
+
+    listContent: { padding: 14, paddingBottom: 26 },
+
+    centerBox: {
+        flex: 1,
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: 30,
+        gap: 10,
+        minHeight: 260,
+    },
+    centerText: { fontSize: 13.5, color: '#8a94a6' },
+    errorText: { fontSize: 13.5, color: '#a8071a', textAlign: 'center', lineHeight: 20 },
+
+    retryButton: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 6,
+        backgroundColor: '#214D8A',
+        paddingHorizontal: 18,
+        paddingVertical: 10,
+        borderRadius: 22,
+        marginTop: 4,
+    },
+    retryText: { color: '#fff', fontSize: 13.5, fontWeight: '700' },
+
+    newsCard: {
+        flexDirection: 'row',
+        backgroundColor: '#fff',
+        marginBottom: 12,
+        padding: 12,
+        borderRadius: 16,
+        ...SHADOW.card,
+    },
+    newsImage: {
+        width: 88,
+        height: 88,
+        borderRadius: 12,
+        backgroundColor: '#f0f2f6',
+    },
+    newsImagePlaceholder: { alignItems: 'center', justifyContent: 'center' },
+
+    newsContent: { flex: 1, marginLeft: 12, justifyContent: 'space-between' },
+    newsTitle: { fontSize: 14.5, fontWeight: '700', color: '#1a1a2e', lineHeight: 20 },
+    newsDescription: { marginTop: 4, color: '#5b6b85', fontSize: 12.5, lineHeight: 17 },
+
+    newsFooter: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        marginTop: 9,
+    },
+    newsDate: { color: '#8a94a6', fontSize: 11 },
+    newsLink: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+    newsLinkText: { color: '#214D8A', fontSize: 12, fontWeight: '700' },
 });

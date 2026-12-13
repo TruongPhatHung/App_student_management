@@ -1,10 +1,9 @@
 // app/lecturer/schedule.tsx
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
     ActivityIndicator,
-    Alert,
     Modal,
     RefreshControl,
     ScrollView,
@@ -12,10 +11,10 @@ import {
     TouchableOpacity,
     View
 } from 'react-native';
+import AppHeader from '../../components/AppHeader';
+import { confirmAction, notify } from '../../utils/confirm';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
-    DAY_WIDTH,
-    GUTTER_WIDTH,
     ROW_HEIGHT,
     styles
 } from '../../a_styles/style_lecturer_schedule';
@@ -24,21 +23,21 @@ import { useAuth } from '../../contexts/AuthContext';
 
 // ===== Bảng tiết học — phải khớp với constants/periods.js bên backend =====
 const PERIODS = [
-    { period: 1, start: '07:00', end: '07:50' },
-    { period: 2, start: '08:00', end: '08:50' },
-    { period: 3, start: '09:00', end: '09:50' },
-    { period: 4, start: '10:00', end: '10:50' },
-    { period: 5, start: '11:00', end: '11:50' },
-    { period: 6, start: '13:00', end: '13:50' },
-    { period: 7, start: '14:00', end: '14:50' },
-    { period: 8, start: '15:00', end: '15:50' },
-    { period: 9, start: '16:00', end: '16:50' },
-    { period: 10, start: '17:00', end: '17:50' },
-    { period: 11, start: '18:00', end: '18:50' },
-    { period: 12, start: '19:00', end: '19:50' },
-    { period: 13, start: '20:00', end: '20:50' },
-    { period: 14, start: '21:00', end: '21:50' },
-    { period: 15, start: '22:00', end: '22:50' },
+    { period: 1, start: '07:00', end: '07:50', session: 'morning' },
+    { period: 2, start: '07:50', end: '08:40', session: 'morning' },
+    { period: 3, start: '08:40', end: '09:30', session: 'morning' },
+    { period: 4, start: '09:45', end: '10:35', session: 'morning' },
+    { period: 5, start: '10:35', end: '11:25', session: 'morning' },
+
+    { period: 6, start: '13:20', end: '14:10', session: 'afternoon' },
+    { period: 7, start: '14:10', end: '15:00', session: 'afternoon' },
+    { period: 8, start: '15:00', end: '15:50', session: 'afternoon' },
+    { period: 9, start: '16:05', end: '16:55', session: 'afternoon' },
+    { period: 10, start: '16:55', end: '17:45', session: 'afternoon' },
+
+    { period: 11, start: '18:20', end: '19:05', session: 'evening' },
+    { period: 12, start: '19:05', end: '19:55', session: 'evening' },
+    { period: 13, start: '19:55', end: '20:45', session: 'evening' },
 ];
 
 // Tiết cuối của mỗi ca — vẽ đường kẻ đậm phân cách
@@ -141,11 +140,11 @@ export default function LecturerSchedule() {
             if (data.success) {
                 setSchedules(data.data || []);
             } else {
-                Alert.alert('Lỗi', data.message || 'Không tải được lịch giảng dạy');
+                await notify('Lỗi', data.message || 'Không tải được lịch giảng dạy');
             }
         } catch (error) {
             console.error('❌ Error fetching schedule:', error);
-            Alert.alert('Lỗi', 'Không thể kết nối đến server');
+            await notify('Lỗi', 'Không thể kết nối đến server');
         } finally {
             setLoading(false);
             setRefreshing(false);
@@ -199,15 +198,12 @@ export default function LecturerSchedule() {
         <SafeAreaView style={styles.safeContainer} edges={['top']}>
             <View style={styles.container}>
                 {/* Header */}
-                <View style={styles.header}>
-                    <TouchableOpacity onPress={() => router.back()} hitSlop={8}>
-                        <Ionicons name="arrow-back" size={26} color="#ffffff" />
-                    </TouchableOpacity>
-                    <Text style={styles.headerTitle}>Lịch giảng dạy</Text>
-                    <TouchableOpacity onPress={onRefresh} hitSlop={8}>
-                        <Ionicons name="refresh-outline" size={24} color="#ffffff" />
-                    </TouchableOpacity>
-                </View>
+                <AppHeader
+                    title="Lịch giảng dạy"
+                    subtitle={weekLabel}
+                    backFallback="/lecturer/dashboard"
+                    actions={[{ icon: 'refresh-outline', onPress: onRefresh }]}
+                />
 
                 {/* Thanh chọn tuần */}
                 <View style={styles.weekBar}>
@@ -233,6 +229,21 @@ export default function LecturerSchedule() {
                         <Ionicons name="chevron-forward" size={20} color="#214D8A" />
                     </TouchableOpacity>
                 </View>
+
+                <View style={styles.legendBar}>
+    <View style={styles.legendItem}>
+        <View style={[styles.legendDot, { backgroundColor: '#e8e4d9', borderColor: '#8a7f6b' }]} />
+        <Text style={styles.legendText}>Lý thuyết</Text>
+    </View>
+    <View style={styles.legendItem}>
+        <View style={[styles.legendDot, { backgroundColor: '#dff0d8', borderColor: '#52c41a' }]} />
+        <Text style={styles.legendText}>Thực hành</Text>
+    </View>
+    <View style={styles.legendItem}>
+        <View style={[styles.legendDot, { backgroundColor: '#fde2e2', borderColor: '#ff4d4f' }]} />
+        <Text style={styles.legendText}>Coi thi</Text>
+    </View>
+</View>
 
                 {/* Lưới thời khóa biểu */}
                 {loading ? (

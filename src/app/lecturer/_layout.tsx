@@ -21,13 +21,15 @@ export default function LecturerLayout() {
   return (
     <Stack screenOptions={{ headerShown: false }}>
       <Stack.Screen name="dashboard" options={{ title: 'Trang chủ Giảng viên' }} />
-      <Stack.Screen name="my-classes" options={{ title: 'Lớp giảng dạy' }} />
+      <Stack.Screen name="lecturer-class" options={{ title: 'Lớp giảng dạy' }} />
       <Stack.Screen name="class-detail" options={{ title: 'Chi tiết lớp' }} />
-      <Stack.Screen name="attendance" options={{ title: 'Điểm danh' }} />
-      <Stack.Screen name="grade-entry" options={{ title: 'Nhập điểm' }} />
-      <Stack.Screen name="schedule" options={{ title: 'Lịch giảng dạy' }} />
+      <Stack.Screen name="lecturer-attendance" options={{ title: 'Điểm danh' }} />
+      <Stack.Screen name="LE_AttendanceStatsScreen" options={{ title: 'Duyệt điểm danh' }} />
+      <Stack.Screen name="LE_GradeEntryScreen" options={{ title: 'Nhập điểm — SLMS' }} />
+      <Stack.Screen name="lecturer-schedule" options={{ title: 'Lịch giảng dạy' }} />
       <Stack.Screen name="LecturerProfileScreen" options={{ title: 'Thông tin cá nhân' }} />
       <Stack.Screen name="LE_ChangePasswordScreen" options={{ title: 'Đổi mật khẩu' }} />
+      <Stack.Screen name="LE_TeachingRequestScreen" options={{ title: 'Lịch nghỉ phép' }} />
     </Stack>
   );
 }

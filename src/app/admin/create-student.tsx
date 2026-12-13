@@ -1,28 +1,27 @@
 // app/admin/create-student.tsx
-import { useState, useEffect } from 'react';
-import Constants from 'expo-constants';
-import AppHeader from '../../components/AppHeader';
-import { styles } from '../../a_styles/style_create_std';
-import {
-    View,
-    ScrollView,
-    Alert,
-    TouchableOpacity,
-    Modal,
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import {
-    Text,
-    Card,
-    Button,
-    TextInput,
-    List,
-    IconButton,
-    ActivityIndicator,
-} from 'react-native-paper';
-import { router } from 'expo-router';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { router } from 'expo-router';
+import { confirmAction, notify } from '../../utils/confirm';
+import { useEffect, useState } from 'react';
+import {
+    Modal,
+    ScrollView,
+    TouchableOpacity,
+    View
+} from 'react-native';
+import {
+    ActivityIndicator,
+    Button,
+    Card,
+    IconButton,
+    List,
+    Text,
+    TextInput,
+} from 'react-native-paper';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { styles } from '../../a_styles/style_create_std';
+import AppHeader from '../../components/AppHeader';
 import { API_URL } from "../../config/api";
 
 // Types
@@ -107,7 +106,7 @@ export default function CreateStudentScreen() {
             await Promise.all([loadFaculties(), loadDepartments(), loadExistingStudents()]);
         } catch (error) {
             console.error('Load data error:', error);
-            Alert.alert('Lỗi', 'Không thể tải dữ liệu. Vui lòng thử lại.');
+            await notify('Lỗi', 'Không thể tải dữ liệu. Vui lòng thử lại.');
         } finally {
             setIsFetching(false);
         }
@@ -116,7 +115,7 @@ export default function CreateStudentScreen() {
     const loadFaculties = async () => {
         const token = await AsyncStorage.getItem('token');
         if (!token) {
-            Alert.alert('Lỗi', 'Vui lòng đăng nhập lại');
+            await notify('Lỗi', 'Vui lòng đăng nhập lại');
             router.replace('/login');
             return;
         }
@@ -138,7 +137,7 @@ export default function CreateStudentScreen() {
     const loadDepartments = async () => {
         const token = await AsyncStorage.getItem('token');
         if (!token) {
-            Alert.alert('Lỗi', 'Vui lòng đăng nhập lại');
+            await notify('Lỗi', 'Vui lòng đăng nhập lại');
             router.replace('/login');
             return;
         }
@@ -161,7 +160,7 @@ export default function CreateStudentScreen() {
     const loadExistingStudents = async () => {
         const token = await AsyncStorage.getItem('token');
         if (!token) {
-            Alert.alert('Lỗi', 'Vui lòng đăng nhập lại');
+            await notify('Lỗi', 'Vui lòng đăng nhập lại');
             router.replace('/login');
             return;
         }
@@ -273,42 +272,31 @@ export default function CreateStudentScreen() {
 
 
     // Xử lý khi người dùng nhập STT thủ công
-    const handleManualSequenceChange = (text: string) => {
-        const numericText = text.replace(/[^0-9]/g, '');
-        if (numericText.length <= 3) {
-            // Lưu STT cũ để so sánh
-            const oldSequence = formData.sequenceNumber;
+const handleManualSequenceChange = async (text: string) => {
+    const numericText = text.replace(/[^0-9]/g, '');
+    if (numericText.length > 3) return;
 
-            setFormData(prev => ({ ...prev, sequenceNumber: numericText }));
+    setFormData(prev => ({ ...prev, sequenceNumber: numericText }));
 
-            // Chỉ kiểm tra khi đã nhập đủ 3 số
-            if (numericText.length === 3 && formData.course && formData.departmentId) {
-                const selectedDept = departments.find(d => d._id === formData.departmentId);
-                if (selectedDept) {
-                    const exists = checkSequenceExists(formData.course, selectedDept.code, numericText);
-                    if (exists) {
-                        // Tự động tìm STT tiếp theo
-                        const nextSeq = findNextSequenceNumber(formData.course, selectedDept.code);
+    if (numericText.length !== 3 || !formData.course || !formData.departmentId) return;
 
-                        Alert.alert(
-                            '⚠️ STT đã tồn tại',
-                            `STT "${numericText}" đã được sử dụng.\n\nHệ thống sẽ tự động đề xuất STT mới: "${nextSeq}"`,
-                            [
-                                {
-                                    text: 'Đồng ý',
-                                    onPress: () => {
-                                        setFormData(prev => ({ ...prev, sequenceNumber: nextSeq }));
-                                    }
-                                }
-                            ]
-                        );
-                        // Không tự động set mà đợi user xác nhận
-                        // setFormData(prev => ({ ...prev, sequenceNumber: nextSeq }));
-                    }
-                }
-            }
-        }
-    };
+    const selectedDept = departments.find(d => d._id === formData.departmentId);
+    if (!selectedDept) return;
+
+    if (!checkSequenceExists(formData.course, selectedDept.code, numericText)) return;
+
+    const nextSeq = findNextSequenceNumber(formData.course, selectedDept.code);
+
+    const ok = await confirmAction(
+        'STT đã tồn tại',
+        `STT ${numericText} đã được dùng. Đổi sang ${nextSeq}?`,
+        'Dùng ' + nextSeq
+    );
+
+    if (ok) {
+        setFormData(prev => ({ ...prev, sequenceNumber: nextSeq }));
+    }
+};
     useEffect(() => {
         if (formData.fullName && formData.departmentId && formData.course && formData.sequenceNumber) {
             const selectedDept = departments.find(d => d._id === formData.departmentId);
@@ -344,110 +332,131 @@ export default function CreateStudentScreen() {
     };
 
     const handleCreateStudent = async () => {
-        if (!formData.fullName.trim()) {
-            Alert.alert('Lỗi', 'Vui lòng nhập họ và tên');
-            return;
-        }
-        if (!formData.facultyId) {
-            Alert.alert('Lỗi', 'Vui lòng chọn khoa');
-            return;
-        }
-        if (!formData.departmentId) {
-            Alert.alert('Lỗi', 'Vui lòng chọn ngành');
-            return;
-        }
-        if (!formData.course) {
-            Alert.alert('Lỗi', 'Vui lòng chọn năm học');
-            return;
-        }
-        if (!formData.sequenceNumber || formData.sequenceNumber.length < 3) {
-            Alert.alert('Lỗi', 'Số thứ tự phải có ít nhất 3 ký tự (VD: 001)');
-            return;
-        }
+    if (isLoading) return;                       // chống bấm nhiều lần
 
-        const selectedDept = departments.find(d => d._id === formData.departmentId);
-        if (!selectedDept) {
-            Alert.alert('Lỗi', 'Không tìm thấy ngành học.');
-            return;
-        }
+    // ---- Validate ----
+    if (!formData.fullName.trim()) {
+        return await notify('Thiếu họ tên', 'Nhập họ và tên sinh viên.');
+    }
+    if (!formData.facultyId) {
+        return await notify('Thiếu khoa', 'Chọn khoa cho sinh viên.');
+    }
+    if (!formData.departmentId) {
+        return await notify('Thiếu ngành', 'Chọn ngành học.');
+    }
+    if (!formData.course) {
+        return await notify('Thiếu khoá', 'Chọn năm học.');
+    }
+    if (formData.sequenceNumber.length !== 3) {
+        return await notify('STT chưa đúng', 'Số thứ tự phải đủ 3 chữ số, ví dụ 001.');
+    }
+    if (!formData.studentId.trim()) {
+        return await notify('Thiếu MSSV', 'Không sinh được mã số sinh viên. Kiểm tra lại khoa, ngành và khoá.');
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email.trim())) {
+        return await notify('Email không hợp lệ', 'Nhập email đúng định dạng.');
+    }
+    if (!formData.password || formData.password.length < 6) {
+        return await notify('Mật khẩu quá ngắn', 'Mật khẩu cần ít nhất 6 ký tự.');
+    }
 
-        const exists = checkSequenceExists(formData.course, selectedDept.code, formData.sequenceNumber);
-        if (exists) {
-            Alert.alert('Lỗi trùng STT', `STT ${formData.sequenceNumber} đã tồn tại.`);
-            const newSeq = findNextSequenceNumber(formData.course, selectedDept.code);
-            setFormData(prev => ({ ...prev, sequenceNumber: newSeq }));
-            return;
-        }
+    const selectedDept = departments.find(d => d._id === formData.departmentId);
+    if (!selectedDept) {
+        return await notify('Không tìm thấy ngành', 'Chọn lại ngành học.');
+    }
 
-        const token = await AsyncStorage.getItem('token');
-        if (!token) {
-            Alert.alert('Lỗi', 'Vui lòng đăng nhập lại');
+    // ---- Trùng STT: hỏi rồi mới đổi ----
+    if (checkSequenceExists(formData.course, selectedDept.code, formData.sequenceNumber)) {
+        const newSeq = findNextSequenceNumber(formData.course, selectedDept.code);
+        const ok = await confirmAction(
+            'STT đã tồn tại',
+            `STT ${formData.sequenceNumber} đã được dùng. Đổi sang ${newSeq}?`,
+            `Dùng ${newSeq}`
+        );
+        if (ok) setFormData(prev => ({ ...prev, sequenceNumber: newSeq }));
+        return;
+    }
+
+    const token = await AsyncStorage.getItem('token');
+    if (!token) {
+        await notify('Chưa đăng nhập', 'Đăng nhập lại để tiếp tục.');
+        router.replace('/login');
+        return;
+    }
+
+    const mssv = formData.studentId.trim().toUpperCase();
+
+    setIsLoading(true);
+    try {
+        const response = await fetch(`${API_URL}/auth/create-student`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${token}`,
+            },
+            body: JSON.stringify({
+                fullName: formData.fullName.trim(),
+                studentId: mssv,
+                email: formData.email.trim().toLowerCase(),
+                password: formData.password,
+                facultyId: formData.facultyId,
+                departmentId: formData.departmentId,
+                class: formData.class.trim(),
+                phone: formData.phone.trim(),
+                address: formData.address.trim(),
+                dateOfBirth: formData.dateOfBirth.trim(),
+                placeOfBirth: formData.placeOfBirth.trim(),
+                status: formData.status,
+            }),
+        });
+
+        if (response.status === 401 || response.status === 403) {
+            await notify('Phiên đăng nhập hết hạn', 'Đăng nhập lại để tiếp tục.');
             router.replace('/login');
             return;
         }
 
-        setIsLoading(true);
+        const text = await response.text();
+        let data;
         try {
-            const response = await fetch(`${API_URL}/auth/create-student`, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Authorization': `Bearer ${token}`,
-                },
-                body: JSON.stringify({
-                    fullName: formData.fullName.trim(),
-                    studentId: formData.studentId.trim().toUpperCase(),
-                    email: formData.email.trim(),
-                    password: formData.password,
-                    facultyId: formData.facultyId,
-                    departmentId: formData.departmentId,
-                    class: formData.class.trim(),
-                    phone: formData.phone.trim(),
-                    address: formData.address.trim(),
-                    dateOfBirth: formData.dateOfBirth.trim(),
-                    placeOfBirth: formData.placeOfBirth.trim(),
-                    status: formData.status,
-                }),
-            });
-
-            const data = await response.json();
-
-            if (data.success) {
-                setExistingStudentIds(prev => [...prev, formData.studentId.toUpperCase()]);
-                Alert.alert(
-                    'Thành công',
-                    `Tạo tài khoản sinh viên thành công!\n\nMSSV: ${formData.studentId.toUpperCase()}\nEmail: ${formData.email}\nMật khẩu: ${formData.password}`,
-                    [{ text: 'OK', onPress: () => { resetForm(true); loadExistingStudents(); } }]
-                );
-            } else {
-                Alert.alert('Thất bại', data.message || 'Không thể tạo tài khoản');
-            }
-        } catch (error) {
-            console.error('Create student error:', error);
-            Alert.alert('Lỗi', 'Không thể kết nối đến server.');
-        } finally {
-            setIsLoading(false);
+            data = JSON.parse(text);
+        } catch {
+            console.error('🔴 create-student không trả JSON:', text.substring(0, 300));
+            return await notify('Lỗi máy chủ', `Mã lỗi ${response.status}. Kiểm tra terminal backend.`);
         }
-    };
 
+        if (data.success) {
+            setExistingStudentIds(prev => [...prev, mssv]);
+            await notify('Đã tạo tài khoản', `Sinh viên ${mssv} đã được tạo.\nEmail: ${formData.email.trim()}`);
+            resetForm(true);
+        } else {
+            await notify('Không tạo được', data.message || 'Máy chủ từ chối yêu cầu.');
+        }
+    } catch (error) {
+        console.error('Create student error:', error);
+        await notify('Lỗi kết nối', 'Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại.');
+    } finally {
+        setIsLoading(false);
+    }
+};
     // Modal quản lý Khoa/Ngành
     const handleSaveModal = async () => {
         if (!modalName.trim()) {
-            Alert.alert('Lỗi', 'Vui lòng nhập tên');
+            await notify('Lỗi', 'Vui lòng nhập tên');
             return;
         }
         if (!modalCode.trim()) {
-            Alert.alert('Lỗi', 'Vui lòng nhập mã');
+            await notify('Lỗi', 'Vui lòng nhập mã');
             return;
         }
         if (modalType === 'department' && !selectedFacultyIdForModal) {
-            Alert.alert('Lỗi', 'Vui lòng chọn khoa cho ngành này');
+            await notify('Lỗi', 'Vui lòng chọn khoa cho ngành này');
             return;
         }
 
         const token = await AsyncStorage.getItem('token');
         if (!token) {
-            Alert.alert('Lỗi', 'Vui lòng đăng nhập lại');
+            await notify('Lỗi', 'Vui lòng đăng nhập lại');
             router.replace('/login');
             return;
         }
@@ -477,7 +486,7 @@ export default function CreateStudentScreen() {
 
             const data = await response.json();
             if (data.success) {
-                Alert.alert('Thành công', `${modalType === 'faculty' ? 'Khoa' : 'Ngành'} đã được lưu`);
+                await notify('Thành công', `${modalType === 'faculty' ? 'Khoa' : 'Ngành'} đã được lưu`);
                 setModalVisible(false);
                 setModalName('');
                 setModalCode('');
@@ -485,11 +494,11 @@ export default function CreateStudentScreen() {
                 setSelectedFacultyIdForModal('');
                 loadData();
             } else {
-                Alert.alert('Thất bại', data.message || 'Không thể lưu dữ liệu');
+                await notify('Thất bại', data.message || 'Không thể lưu dữ liệu');
             }
         } catch (error) {
             console.error('Save error:', error);
-            Alert.alert('Lỗi', 'Không thể kết nối đến server');
+            await notify('Lỗi', 'Không thể kết nối đến server');
         }
     };
 

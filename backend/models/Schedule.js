@@ -65,18 +65,26 @@ const scheduleSchema = new mongoose.Schema({
   startPeriod: {
     type: Number,
     min: 1,
-    max: 15,
-    required: true,
-    default: 1,
+    max: 13,
+    required: [true, 'Thiếu tiết bắt đầu'],
   },
   endPeriod: {
     type: Number,
     min: 1,
-    max: 15,
-    required: true,
-    default: 5,
+    max: 13,
+    required: [true, 'Thiếu tiết kết thúc'],
   },
+  // Cán bộ coi thi — chỉ dùng khi type === 'exam'
+  invigilatorIds: [{
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User',
+  }],
 
+  exam: {
+    format: { type: String, enum: ['Tự luận', 'Trắc nghiệm', 'Vấn đáp', 'Thực hành'] },
+    durationMinutes: { type: Number, min: 15, max: 300 },
+    note: { type: String, trim: true, default: '' },
+  },
   dayOfWeek: [{
     type: Number,
     enum: [0, 1, 2, 3, 4, 5, 6]
@@ -140,13 +148,13 @@ scheduleSchema.index({ specificDate: 1, startPeriod: 1, endPeriod: 1 });
 scheduleSchema.index({ lecturerId: 1, specificDate: 1 });
 scheduleSchema.index({ room: 1, specificDate: 1 });
 scheduleSchema.index({ targetClass: 1, specificDate: 1 });
+scheduleSchema.index({ invigilatorIds: 1, specificDate: 1 });
 
 // Kiểm tra tiết bắt đầu không lớn hơn tiết kết thúc
-scheduleSchema.pre('validate', function (next) {
+scheduleSchema.pre('validate', function () {
   if (this.startPeriod > this.endPeriod) {
-    return next(new Error('Tiết bắt đầu không được lớn hơn tiết kết thúc'));
+    throw new Error('Tiết bắt đầu không được lớn hơn tiết kết thúc');
   }
-  next();
 });
 
 // Tự động cập nhật status dựa trên currentStudents

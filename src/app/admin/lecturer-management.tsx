@@ -2,11 +2,9 @@
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router } from 'expo-router';
-import { confirmAction, goBackOr, notify } from '../../utils/confirm';
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
     ActivityIndicator,
-    Alert,
     Image,
     Modal,
     ScrollView,
@@ -17,6 +15,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { styles } from '../../a_styles/style_lecturer_management';
+import { confirmAction, goBackOr, notify } from '../../utils/confirm';
 
 import { API_URL } from '../../config/api';
 
@@ -109,11 +108,11 @@ export default function LecturerManagement() {
             if (data.success) {
                 setLecturers(data.lecturers || []);
             } else {
-                Alert.alert('Lỗi', data.message || 'Không thể tải danh sách giảng viên');
+                await notify('Lỗi', data.message || 'Không thể tải danh sách giảng viên');
             }
         } catch (error) {
             console.error('❌ Error fetching lecturers:', error);
-            Alert.alert('Lỗi', 'Không thể kết nối đến server');
+            await notify('Lỗi', 'Không thể kết nối đến server');
         } finally {
             setLoading(false);
         }
@@ -138,7 +137,7 @@ export default function LecturerManagement() {
         if (!editing?._id) return;
 
         if (!formData.fullName.trim()) {
-            Alert.alert('Lỗi', 'Họ tên không được để trống');
+            await notify('Lỗi', 'Họ tên không được để trống');
             return;
         }
 
@@ -159,16 +158,16 @@ export default function LecturerManagement() {
             console.log('✅ Cập nhật giảng viên:', data);
 
             if (data.success) {
-                Alert.alert('Thành công', 'Cập nhật thông tin thành công');
+                await notify('Thành công', 'Cập nhật thông tin thành công');
                 setShowModal(false);
                 setEditing(null);
                 fetchLecturers();
             } else {
-                Alert.alert('Lỗi', data.message || 'Không thể cập nhật');
+                await notify('Lỗi', data.message || 'Không thể cập nhật');
             }
         } catch (error) {
             console.error('❌ Error updating lecturer:', error);
-            Alert.alert('Lỗi', 'Có lỗi xảy ra khi cập nhật');
+            await notify('Lỗi', 'Có lỗi xảy ra khi cập nhật');
         } finally {
             setSubmitting(false);
         }
@@ -202,14 +201,14 @@ export default function LecturerManagement() {
             console.log('🔄 Toggle status:', data);
 
             if (data.success) {
-                Alert.alert('Thành công', data.message);
+                await notify('Thành công', data.message);
                 fetchLecturers();
             } else {
-                Alert.alert('Lỗi', data.message || 'Không thể thay đổi trạng thái');
+                await notify('Lỗi', data.message || 'Không thể thay đổi trạng thái');
             }
         } catch (error) {
             console.error('❌ Error toggling status:', error);
-            Alert.alert('Lỗi', 'Có lỗi xảy ra');
+            await notify('Lỗi', 'Có lỗi xảy ra');
         }
     };
 
@@ -239,14 +238,14 @@ export default function LecturerManagement() {
             console.log('🗑️ Xóa giảng viên:', data);
 
             if (data.success) {
-                Alert.alert('Thành công', 'Xóa tài khoản giảng viên thành công');
+                await notify('Thành công', 'Xóa tài khoản giảng viên thành công');
                 fetchLecturers();
             } else {
-                Alert.alert('Không thể xóa', data.message || 'Xóa thất bại');
+                await notify('Không thể xóa', data.message || 'Xóa thất bại');
             }
         } catch (error) {
             console.error('❌ Error deleting lecturer:', error);
-            Alert.alert('Lỗi', 'Có lỗi xảy ra khi xóa giảng viên');
+            await notify('Lỗi', 'Có lỗi xảy ra khi xóa giảng viên');
         }
     };
 

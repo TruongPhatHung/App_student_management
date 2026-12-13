@@ -2,11 +2,9 @@
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router } from 'expo-router';
-import AppHeader from '../../components/AppHeader';
-import { confirmAction, goBackOr, notify } from '../../utils/confirm';
 import { useEffect, useMemo, useState } from 'react';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import {
-    Alert,
     Modal,
     RefreshControl,
     ScrollView,
@@ -23,7 +21,9 @@ import {
     TextInput
 } from 'react-native-paper';
 import { styles } from '../../a_styles/style_student_management';
+import AppHeader from '../../components/AppHeader';
 import { API_URL } from '../../config/api';
+import { confirmAction, notify } from '../../utils/confirm';
 
 // Types
 interface Student {
@@ -127,12 +127,12 @@ export default function StudentManagementScreen() {
     const [faculties, setFaculties] = useState<Faculty[]>([]);
     const [departments, setDepartments] = useState<Department[]>([]);
     const [updateRequests, setUpdateRequests] = useState<UpdateRequest[]>([]);
-    
+
     // State cho việc lọc Lớp & Khoa
     const [classes, setClasses] = useState<string[]>([]);
     const [selectedClass, setSelectedClass] = useState<string>('All');
     const [selectedFacultyFilter, setSelectedFacultyFilter] = useState<string | null>(null);
-    
+
     const [isLoading, setIsLoading] = useState(true);
     const [isRefreshing, setIsRefreshing] = useState(false);
     const [searchQuery, setSearchQuery] = useState('');
@@ -179,7 +179,7 @@ export default function StudentManagementScreen() {
             ]);
         } catch (error) {
             console.error('Load data error:', error);
-            Alert.alert('Lỗi', 'Không thể tải dữ liệu');
+            await notify('Lỗi', 'Không thể tải dữ liệu');
         } finally {
             setIsLoading(false);
         }
@@ -188,7 +188,7 @@ export default function StudentManagementScreen() {
     const loadStudents = async () => {
         const token = await AsyncStorage.getItem('token');
         if (!token) {
-            Alert.alert('Lỗi', 'Vui lòng đăng nhập lại');
+            await notify('Lỗi', 'Vui lòng đăng nhập lại');
             router.replace('/login');
             return;
         }
@@ -198,7 +198,7 @@ export default function StudentManagementScreen() {
                 headers: { Authorization: `Bearer ${token}` },
             });
             const data = await response.json();
-            
+
             if (data.success) {
                 setStudents(data.students || []);
             }
@@ -217,7 +217,7 @@ export default function StudentManagementScreen() {
                 headers: { Authorization: `Bearer ${token}` },
             });
             const data = await response.json();
-            
+
             if (data.success) {
                 setClasses(data.classes || []);
             }
@@ -298,13 +298,13 @@ export default function StudentManagementScreen() {
             };
 
             const query = removeVietnameseTones(searchQuery.toLowerCase().trim());
-            
+
             result = result.filter((student) => {
                 // Ép kiểu String() an toàn cho mọi trường dữ liệu trước khi xử lý
                 const name = removeVietnameseTones(String(student.fullName || '').toLowerCase());
                 const id = removeVietnameseTones(String(student.studentId || '').toLowerCase());
                 const email = removeVietnameseTones(String(student.email || '').toLowerCase());
-                
+
                 return name.includes(query) || id.includes(query) || email.includes(query);
             });
         }
@@ -343,7 +343,7 @@ export default function StudentManagementScreen() {
             placeOfBirth: student.placeOfBirth,
             class: student.class,
             status: student.status,
-            courseYear: student.academicInfo?.courseYear || '', 
+            courseYear: student.academicInfo?.courseYear || '',
         });
         setEditModalVisible(true);
     };
@@ -353,7 +353,7 @@ export default function StudentManagementScreen() {
 
         const token = await AsyncStorage.getItem('token');
         if (!token) {
-            Alert.alert('Lỗi', 'Vui lòng đăng nhập lại');
+            await notify('Lỗi', 'Vui lòng đăng nhập lại');
             router.replace('/login');
             return;
         }
@@ -362,8 +362,8 @@ export default function StudentManagementScreen() {
             const payload = {
                 ...editForm,
                 academicInfo: {
-                    ...selectedStudent.academicInfo, 
-                    courseYear: editForm.courseYear 
+                    ...selectedStudent.academicInfo,
+                    courseYear: editForm.courseYear
                 }
             };
 
@@ -378,58 +378,58 @@ export default function StudentManagementScreen() {
 
             const data = await response.json();
             if (data.success) {
-                Alert.alert('Thành công', 'Cập nhật thông tin sinh viên thành công');
+                await notify('Thành công', 'Cập nhật thông tin sinh viên thành công');
                 setEditModalVisible(false);
                 loadStudents();
-                loadClasses(); 
+                loadClasses();
             } else {
-                Alert.alert('Thất bại', data.message || 'Không thể cập nhật');
+                await notify('Thất bại', data.message || 'Không thể cập nhật');
             }
         } catch (error) {
             console.error('Update student error:', error);
-            Alert.alert('Lỗi', 'Không thể kết nối đến server');
+            await notify('Lỗi', 'Không thể kết nối đến server');
         }
     };
 
-   const handleDeleteStudent = async (student: Student) => {
-    const ok = await confirmAction(
-        'Xác nhận xóa',
-        `Bạn có chắc muốn xóa sinh viên "${student.fullName}"?`,
-        'Xóa'
-    );
-    if (!ok) return;
+    const handleDeleteStudent = async (student: Student) => {
+        const ok = await confirmAction(
+            'Xác nhận xóa',
+            `Bạn có chắc muốn xóa sinh viên "${student.fullName}"?`,
+            'Xóa'
+        );
+        if (!ok) return;
 
-    const token = await AsyncStorage.getItem('token');
-    if (!token) {
-        await notify('Lỗi', 'Vui lòng đăng nhập lại');
-        router.replace('/login');
-        return;
-    }
-
-    try {
-        const response = await fetch(`${API_URL}/students/${student._id}`, {
-            method: 'DELETE',
-            headers: { Authorization: `Bearer ${token}` },
-        });
-
-        const data = await response.json();
-        if (data.success) {
-            await notify('Thành công', 'Xóa sinh viên thành công');
-            loadStudents();
-            loadClasses();
-        } else {
-            await notify('Thất bại', data.message || 'Không thể xóa');
+        const token = await AsyncStorage.getItem('token');
+        if (!token) {
+            await notify('Lỗi', 'Vui lòng đăng nhập lại');
+            router.replace('/login');
+            return;
         }
-    } catch (error) {
-        console.error('Delete student error:', error);
-        await notify('Lỗi', 'Không thể kết nối đến server');
-    }
-};
+
+        try {
+            const response = await fetch(`${API_URL}/students/${student._id}`, {
+                method: 'DELETE',
+                headers: { Authorization: `Bearer ${token}` },
+            });
+
+            const data = await response.json();
+            if (data.success) {
+                await notify('Thành công', 'Xóa sinh viên thành công');
+                loadStudents();
+                loadClasses();
+            } else {
+                await notify('Thất bại', data.message || 'Không thể xóa');
+            }
+        } catch (error) {
+            console.error('Delete student error:', error);
+            await notify('Lỗi', 'Không thể kết nối đến server');
+        }
+    };
 
     const handleApproveRequest = async (request: UpdateRequest) => {
         const token = await AsyncStorage.getItem('token');
         if (!token) {
-            Alert.alert('Lỗi', 'Vui lòng đăng nhập lại');
+            await notify('Lỗi', 'Vui lòng đăng nhập lại');
             router.replace('/login');
             return;
         }
@@ -442,23 +442,23 @@ export default function StudentManagementScreen() {
 
             const data = await response.json();
             if (data.success) {
-                Alert.alert('Thành công', 'Đã duyệt yêu cầu cập nhật');
+                await notify('Thành công', 'Đã duyệt yêu cầu cập nhật');
                 loadUpdateRequests();
                 loadStudents();
                 setRequestModalVisible(false);
             } else {
-                Alert.alert('Thất bại', data.message || 'Không thể duyệt yêu cầu');
+                await notify('Thất bại', data.message || 'Không thể duyệt yêu cầu');
             }
         } catch (error) {
             console.error('Approve request error:', error);
-            Alert.alert('Lỗi', 'Không thể kết nối đến server');
+            await notify('Lỗi', 'Không thể kết nối đến server');
         }
     };
 
     const handleRejectRequest = async (request: UpdateRequest) => {
         const token = await AsyncStorage.getItem('token');
         if (!token) {
-            Alert.alert('Lỗi', 'Vui lòng đăng nhập lại');
+            await notify('Lỗi', 'Vui lòng đăng nhập lại');
             router.replace('/login');
             return;
         }
@@ -471,15 +471,15 @@ export default function StudentManagementScreen() {
 
             const data = await response.json();
             if (data.success) {
-                Alert.alert('Thành công', 'Đã từ chối yêu cầu cập nhật');
+                await notify('Thành công', 'Đã từ chối yêu cầu cập nhật');
                 loadUpdateRequests();
                 setRequestModalVisible(false);
             } else {
-                Alert.alert('Thất bại', data.message || 'Không thể từ chối yêu cầu');
+                await notify('Thất bại', data.message || 'Không thể từ chối yêu cầu');
             }
         } catch (error) {
             console.error('Reject request error:', error);
-            Alert.alert('Lỗi', 'Không thể kết nối đến server');
+            await notify('Lỗi', 'Không thể kết nối đến server');
         }
     };
 
@@ -503,22 +503,23 @@ export default function StudentManagementScreen() {
     };
 
     return (
+        <SafeAreaView style={styles.safeContainer} edges={['top', 'right']}> 
         <View style={styles.container}>
             {/* Header */}
             <AppHeader
-  title="Quản lý sinh viên"
-  backFallback="/admin/dashboard"
-  actions={[
-    {
-      icon: 'add-circle',
-      onPress: () => router.push('/admin/create-student' as any),
-    },
-  ]}
-/>
+                title="Quản lý sinh viên"
+                backFallback="/admin/dashboard"
+                actions={[
+                    {
+                        icon: 'add-circle',
+                        onPress: () => router.push('/admin/create-student' as any),
+                    },
+                ]}
+            />
 
             {/* Thống kê */}
             <View style={styles.statsContainer}>
-                <TouchableOpacity 
+                <TouchableOpacity
                     style={[styles.statCard, selectedClass === 'All' && searchQuery.trim() === '' && { borderColor: '#007AFF', borderWidth: 1 }]}
                     onPress={() => {
                         setSelectedClass('All');
@@ -575,13 +576,13 @@ export default function StudentManagementScreen() {
                                     key={faculty._id}
                                     selected={selectedFacultyFilter === String(faculty._id)}
                                     onPress={() => setSelectedFacultyFilter(String(faculty._id))}
-                                    style={{ 
-                                        marginRight: 8, 
-                                        backgroundColor: selectedFacultyFilter === String(faculty._id) ? '#007AFF' : '#E8E8E8', 
-                                        borderRadius: 20 
+                                    style={{
+                                        marginRight: 8,
+                                        backgroundColor: selectedFacultyFilter === String(faculty._id) ? '#007AFF' : '#E8E8E8',
+                                        borderRadius: 20
                                     }}
-                                    textStyle={{ 
-                                        color: selectedFacultyFilter === String(faculty._id) ? '#FFF' : '#333' 
+                                    textStyle={{
+                                        color: selectedFacultyFilter === String(faculty._id) ? '#FFF' : '#333'
                                     }}
                                 >
                                     {faculty.name}
@@ -642,11 +643,11 @@ export default function StudentManagementScreen() {
                 <View style={styles.listContainer}>
                     {/* Thanh tiêu đề lớp hoặc tiêu đề Tìm kiếm */}
                     <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 16, paddingBottom: 12, borderBottomWidth: 1, borderBottomColor: '#E8E8E8' }}>
-                        <TouchableOpacity 
+                        <TouchableOpacity
                             onPress={() => {
                                 setSelectedClass('All');
                                 setSearchQuery(''); // Xóa chữ đã gõ để quay về màn hình danh sách lớp ban đầu
-                            }} 
+                            }}
                             style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}
                         >
                             <Ionicons name="arrow-back" size={20} color="#007AFF" />
@@ -662,14 +663,14 @@ export default function StudentManagementScreen() {
                         {filteredStudents.map((student) => (
                             <Card key={student._id} style={styles.studentCard}>
                                 <Card.Content>
-                                   <View style={styles.studentHeader}>
+                                    <View style={styles.studentHeader}>
                                         <View style={styles.studentInfo}>
                                             <View style={styles.avatar}>
                                                 <Text style={styles.avatarText}>
                                                     {(student.fullName || 'S').charAt(0)}
                                                 </Text>
                                             </View>
-                                            
+
                                             <View style={styles.studentTextContainer}>
                                                 <Text style={styles.studentName}>{student.fullName}</Text>
                                                 <Text style={styles.studentId}>MSSV: {student.studentId}</Text>
@@ -735,7 +736,7 @@ export default function StudentManagementScreen() {
             {/* CÁC MODAL BÊN DƯỚI */}
             {/* ============================================== */}
 
-           {/* Modal chi tiết sinh viên */}
+            {/* Modal chi tiết sinh viên */}
             <Modal
                 animationType="slide"
                 transparent
@@ -804,8 +805,8 @@ export default function StudentManagementScreen() {
                                         <View style={styles.infoRow}>
                                             <Text style={styles.infoLabel}>Khóa học:</Text>
                                             <Text style={styles.infoValue}>
-                                                {selectedStudent.academicInfo?.courseYear || 
-                                                (selectedStudent.class ? `Khóa ${selectedStudent.class.replace(/[^0-9]/g, '').substring(0, 2)}` : 'Chưa cập nhật')}
+                                                {selectedStudent.academicInfo?.courseYear ||
+                                                    (selectedStudent.class ? `Khóa ${selectedStudent.class.replace(/[^0-9]/g, '').substring(0, 2)}` : 'Chưa cập nhật')}
                                             </Text>
                                         </View>
                                     </Card.Content>
@@ -905,11 +906,11 @@ export default function StudentManagementScreen() {
                                 </Card>
                             </>
                         )}
-                        
+
                         {/* 4. Nút đóng an toàn */}
                         <View style={{ paddingHorizontal: 16, marginTop: 24, marginBottom: 30 }}>
-                            <Button 
-                                mode="contained" 
+                            <Button
+                                mode="contained"
                                 onPress={() => setDetailModalVisible(false)}
                                 style={{ backgroundColor: '#007AFF', borderRadius: 8, paddingVertical: 4 }}
                                 labelStyle={{ fontSize: 16, fontWeight: 'bold' }}
@@ -917,7 +918,7 @@ export default function StudentManagementScreen() {
                                 Đóng
                             </Button>
                         </View>
-                        
+
                     </ScrollView>
                 </View>
             </Modal>
@@ -957,7 +958,7 @@ export default function StudentManagementScreen() {
                             <TextInput
                                 label="Ngày sinh"
                                 value={editForm.dateOfBirth}
-                                onChangeText={(text) => setEditForm({ ...editForm, dateOfBirth: text })} 
+                                onChangeText={(text) => setEditForm({ ...editForm, dateOfBirth: text })}
                                 placeholder="DD/MM/YYYY (VD: 15/08/2003)"
                                 style={{ marginBottom: 12 }}
                                 mode="outlined"
@@ -1034,19 +1035,19 @@ export default function StudentManagementScreen() {
                                     <Card.Content>
                                         <Text style={{ fontWeight: 'bold', fontSize: 16 }}>{req.studentName}</Text>
                                         <Text style={{ color: '#666', marginVertical: 4 }}>MSSV: {req.studentId}</Text>
-                                        
+
                                         <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginTop: 12 }}>
-                                            <Button 
-                                                mode="outlined" 
-                                                textColor="#FF3B30" 
+                                            <Button
+                                                mode="outlined"
+                                                textColor="#FF3B30"
                                                 onPress={() => handleRejectRequest(req)}
                                                 style={{ marginRight: 8, borderColor: '#FF3B30' }}
                                             >
                                                 Từ chối
                                             </Button>
-                                            <Button 
-                                                mode="contained" 
-                                                buttonColor="#34C759" 
+                                            <Button
+                                                mode="contained"
+                                                buttonColor="#34C759"
                                                 onPress={() => handleApproveRequest(req)}
                                             >
                                                 Duyệt
@@ -1066,6 +1067,10 @@ export default function StudentManagementScreen() {
                     </View>
                 </View>
             </Modal>
+            
         </View>
+
+         </SafeAreaView>
     );
+    
 }

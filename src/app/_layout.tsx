@@ -34,9 +34,9 @@ function RootLayoutNav() {
   return (
     <PaperProvider theme={paperTheme}>  
       <Stack
-        initialRouteName="index"  
         screenOptions={{
           headerShown: false,  
+          title: 'SLMS',
           headerStyle: {
             backgroundColor: paperTheme.colors.surface,  
           },
@@ -50,15 +50,8 @@ function RootLayoutNav() {
         }}
       >
          
-        <Stack.Screen 
-          name="index" 
-          options={{ headerShown: false }} 
-        />
-        
-        <Stack.Screen
-          name="login" 
-          options={{ headerShown: false }}  
-        />
+     <Stack.Screen name="index" options={{ title: 'SLMS — Quản lý học tập' }} />
+<Stack.Screen name="login" options={{ title: 'Đăng nhập — SLMS' }} />
       </Stack>
     </PaperProvider>
   );

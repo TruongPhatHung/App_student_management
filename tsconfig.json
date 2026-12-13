@@ -22,7 +22,7 @@
     "expo-env.d.ts",
     "src/app/index.jsx",
     "src/types/**/*.d.ts",
-    "src/app/tabs/HomeScreen.jsx",
+    "src/app/tabs/HomeScreen.tsx",
     "nativewind-env.d.ts"
   ]
 }
