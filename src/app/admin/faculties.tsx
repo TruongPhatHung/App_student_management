@@ -2,13 +2,14 @@
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router } from 'expo-router';
-import AppHeader from '../../components/AppHeader';
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, Modal, RefreshControl, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Modal, RefreshControl, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { ActivityIndicator } from 'react-native-paper';
-import { confirmAction, goBackOr, notify } from '../../utils/confirm';
 import { styles } from '../../a_styles/style_faculties';
+import AppHeader from '../../components/AppHeader';
 import { API_URL } from '../../config/api';
+import { confirmAction, notify } from '../../utils/confirm';
 
 interface Faculty {
   _id: string;
@@ -61,7 +62,7 @@ export default function FacultiesScreen() {
       if (deptsData.success) setDepartments(deptsData.departments || []);
     } catch (error) {
       console.error('Fetch error:', error);
-      Alert.alert('Lỗi', 'Không thể tải dữ liệu');
+      await notify('Lỗi', 'Không thể tải dữ liệu');
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -89,7 +90,7 @@ export default function FacultiesScreen() {
   // ============= FACULTY CRUD =============
   const handleSaveFaculty = async () => {
     if (!facultyName.trim() || !facultyCode.trim()) {
-      Alert.alert('Lỗi', 'Vui lòng nhập tên và mã khoa');
+      await notify('Lỗi', 'Vui lòng nhập tên và mã khoa');
       return;
     }
     try {
@@ -102,15 +103,15 @@ export default function FacultiesScreen() {
       });
       const data = await response.json();
       if (data.success) {
-        Alert.alert('Thành công', editingFaculty ? 'Cập nhật khoa thành công' : 'Thêm khoa thành công');
+        await notify('Thành công', editingFaculty ? 'Cập nhật khoa thành công' : 'Thêm khoa thành công');
         setFacultyModal(false);
         resetFacultyForm();
         fetchData();
       } else {
-        Alert.alert('Lỗi', data.message);
+        await notify('Lỗi', data.message);
       }
     } catch (error) {
-      Alert.alert('Lỗi', 'Không thể kết nối đến server');
+      await notify('Lỗi', 'Không thể kết nối đến server');
     }
   };
 
@@ -146,11 +147,11 @@ const handleDeleteFaculty = async (faculty: Faculty) => {
   // ============= DEPARTMENT CRUD =============
   const handleSaveDepartment = async () => {
     if (!deptName.trim() || !deptCode.trim()) {
-      Alert.alert('Lỗi', 'Vui lòng nhập tên và mã ngành');
+      await notify('Lỗi', 'Vui lòng nhập tên và mã ngành');
       return;
     }
     if (!selectedFacultyId) {
-      Alert.alert('Lỗi', 'Vui lòng chọn khoa');
+      await notify('Lỗi', 'Vui lòng chọn khoa');
       return;
     }
     try {
@@ -163,15 +164,15 @@ const handleDeleteFaculty = async (faculty: Faculty) => {
       });
       const data = await response.json();
       if (data.success) {
-        Alert.alert('Thành công', editingDept ? 'Cập nhật ngành thành công' : 'Thêm ngành thành công');
+        await notify('Thành công', editingDept ? 'Cập nhật ngành thành công' : 'Thêm ngành thành công');
         setDeptModal(false);
         resetDeptForm();
         fetchData();
       } else {
-        Alert.alert('Lỗi', data.message);
+        await notify('Lỗi', data.message);
       }
     } catch (error) {
-      Alert.alert('Lỗi', 'Không thể kết nối đến server');
+      await notify('Lỗi', 'Không thể kết nối đến server');
     }
   };
 
@@ -208,6 +209,7 @@ const handleDeleteFaculty = async (faculty: Faculty) => {
   }
 
   return (
+      <SafeAreaView style={styles.safeContainer} edges={['top', 'right']}> 
     <View style={styles.container}>
    <AppHeader
   title="Quản lý Khoa & Ngành"
@@ -367,5 +369,6 @@ const handleDeleteFaculty = async (faculty: Faculty) => {
         </View>
       </Modal>
     </View>
+    </SafeAreaView>
   );
 }

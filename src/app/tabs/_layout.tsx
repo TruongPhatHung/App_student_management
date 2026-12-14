@@ -15,7 +15,11 @@ export default function TabLayout() {
         options={{
           title: 'Trang chủ',
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="home-outline" size={size} color={color} />
+            <Ionicons
+              name="home-outline"
+              size={size}
+              color={color as string ?? '#007AFF'}
+            />
           ),
         }}
       />
@@ -25,7 +29,7 @@ export default function TabLayout() {
         options={{
           title: 'Lịch học',
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="calendar-outline" size={size} color={color} />
+            <Ionicons name="calendar-outline" size={size} color={color as string} />
           ),
         }}
       />
@@ -35,7 +39,11 @@ export default function TabLayout() {
         options={{
           title: 'Điểm danh',
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="checkmark-circle-outline" size={size} color={color} />
+            <Ionicons
+              name="checkmark-circle-outline"
+              size={size}
+              color={color as string ?? '#007AFF'}
+            />
           ),
         }}
       />
@@ -45,78 +53,87 @@ export default function TabLayout() {
         options={{
           title: 'Cá nhân',
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="person-outline" size={size} color={color} />
+            <Ionicons name="person-outline" size={size} color={color as string} />
           ),
         }}
       />
 
-    
+
       {/* href: null, ==> ẩn tab NewsScreen khỏi tabBar */}
       <Tabs.Screen
         name="NewsScreen"
-        options={{
-          href: null,
-        }}
+       options={{ tabBarItemStyle: { display: 'none' } }}
       />
 
       <Tabs.Screen
         name="screens-for-profile/StudentInfoScreen"
-        options={{
-          href: null,
-        }}
+        options={{ tabBarItemStyle: { display: 'none' } }}
       />
 
       <Tabs.Screen
         name="screens-for-profile/ChangePasswordScreen"
-        options={{
-          href: null,
-        }}
+       options={{ tabBarItemStyle: { display: 'none' } }}
       />
 
       <Tabs.Screen
         name="screens-for-profile/FeedbackScreen"
-        options={{
-          href: null,
-        }}
+       options={{ tabBarItemStyle: { display: 'none' } }}
       />
 
       <Tabs.Screen
         name="screens-for-profile/TermsScreen"
-        options={{
-          href: null,
-        }}
+       options={{ tabBarItemStyle: { display: 'none' } }}
       />
 
       {/* 🚀 Code đã được gộp chuẩn: Giữ cả AllFeatures, Curriculum và TrainingPoint */}
       <Tabs.Screen
         name="AllFeaturesScreen"
-        options={{
-          href: null,
-        }}
+        options={{ tabBarItemStyle: { display: 'none' } }}
       />
 
       <Tabs.Screen
         name="CurriculumStudentScreen"
-        options={{
-          href: null,
-        }}
+       options={{ tabBarItemStyle: { display: 'none' } }}
       />
 
       <Tabs.Screen
         name="TrainingPointScreen"
-        options={{
-          href: null,
-        }}
+        options={{ tabBarItemStyle: { display: 'none' } }}
+      />
+      <Tabs.Screen
+        name="GradeScreen"
+        options={{ tabBarItemStyle: { display: 'none' } }}
+      />
+      <Tabs.Screen
+        name="TuitionScreen"
+       options={{ tabBarItemStyle: { display: 'none' } }}
       />
 
-     
       <Tabs.Screen
-        name="my-achievements"
-        options={{
-          href: null, // ĐÂY LÀ CÂU THẦN CHÚ ĐỂ GIẤU NÓ KHỎI THANH BOTTOM TAB
-          headerShown: false
-        }}
+        name="AchievementScreen"
+        options={{ tabBarItemStyle: { display: 'none' } }}
+      />
+
+        <Tabs.Screen
+        name="SuggestionsScreen"
+        options={{ tabBarItemStyle: { display: 'none' } }}
+      />
+
+        <Tabs.Screen
+        name="SearchScreen"
+       options={{ tabBarItemStyle: { display: 'none' } }}
+      />
+        <Tabs.Screen
+        name="NotificationScreen"
+        options={{ tabBarItemStyle: { display: 'none' } }}
+      />
+        <Tabs.Screen
+        name="ChangePasswordScreen"
+       options={{ tabBarItemStyle: { display: 'none' } }}
       />
     </Tabs>
+
+
+
   );
 }

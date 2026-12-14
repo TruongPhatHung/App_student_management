@@ -1,0 +1,175 @@
+// a_styles/style_suggestions.tsx
+import { StyleSheet } from 'react-native';
+import { SHADOW } from '../utils/shadow';
+
+const BLUE = '#214D8A';
+
+export const styles = StyleSheet.create({
+    safeTop: { flex: 1, backgroundColor: BLUE },
+    container: { flex: 1, backgroundColor: '#f2f4f8' },
+    // Màn rộng (web): giữ cột đọc vừa mắt thay vì kéo dài hết màn hình
+    scroll: { paddingBottom: 20, width: '100%', maxWidth: 760, alignSelf: 'center' },
+    bold: { fontWeight: '800', color: '#1f2a3d' },
+
+    centerBox: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 30, gap: 10 },
+    centerText: { fontSize: 13.5, color: '#8a94a6', textAlign: 'center' },
+    errorText: { fontSize: 13.5, color: '#a8071a', textAlign: 'center', lineHeight: 20 },
+    retryButton: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 6,
+        backgroundColor: BLUE,
+        paddingHorizontal: 18,
+        paddingVertical: 10,
+        borderRadius: 22,
+    },
+    retryText: { color: '#fff', fontSize: 13.5, fontWeight: '700' },
+    emptyBox: { alignItems: 'center', paddingVertical: 24, gap: 6 },
+
+    // ===== Tóm tắt =====
+    hero: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 12,
+        backgroundColor: BLUE,
+        marginHorizontal: 14,
+        marginTop: 14,
+        borderRadius: 18,
+        padding: 18,
+        ...SHADOW.raised,
+    },
+    heroKicker: { color: '#a9c1e6', fontSize: 11, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.6 },
+    heroTitle: { color: '#fff', fontSize: 20, fontWeight: '800', marginTop: 4 },
+    heroSub: { color: '#cfdcf1', fontSize: 12.5, marginTop: 3 },
+    heroGpa: {
+        alignItems: 'center',
+        backgroundColor: 'rgba(255,255,255,0.12)',
+        borderRadius: 14,
+        paddingVertical: 10,
+        paddingHorizontal: 12,
+        minWidth: 84,
+    },
+    heroGpaValue: { color: '#fff', fontSize: 24, fontWeight: '800' },
+    heroGpaLabel: { color: '#cfdcf1', fontSize: 10.5, marginTop: 2 },
+
+    // ===== Bộ lọc =====
+    filters: { paddingHorizontal: 14, paddingVertical: 12, gap: 8 },
+    filterChip: {
+        paddingHorizontal: 14,
+        paddingVertical: 7,
+        borderRadius: 18,
+        backgroundColor: '#fff',
+        borderWidth: 1,
+        borderColor: '#e1e6ef',
+    },
+    filterChipActive: { backgroundColor: BLUE, borderColor: BLUE },
+    filterText: { fontSize: 12.5, color: '#5b6b85', fontWeight: '600' },
+    filterTextActive: { color: '#fff' },
+
+    // ===== Thẻ gợi ý =====
+    card: {
+        marginHorizontal: 14,
+        marginBottom: 10,
+        borderRadius: 14,
+        borderLeftWidth: 4,
+        padding: 14,
+        ...SHADOW.card,
+    },
+    cardTop: { flexDirection: 'row', gap: 12 },
+    cardIcon: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
+    cardBody: { flex: 1, minWidth: 0 },
+    cardTag: { fontSize: 10.5, fontWeight: '800', textTransform: 'uppercase', letterSpacing: 0.5 },
+    cardTitle: { fontSize: 14.5, fontWeight: '700', color: '#1f2a3d', marginTop: 2, lineHeight: 20 },
+    cardDetail: { fontSize: 12.5, color: '#5b6b85', marginTop: 4, lineHeight: 18 },
+    cardAction: {
+        alignSelf: 'flex-end',
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 3,
+        marginTop: 10,
+        paddingHorizontal: 12,
+        paddingVertical: 6,
+        borderRadius: 16,
+        borderWidth: 1,
+        backgroundColor: '#fff',
+    },
+    cardActionText: { fontSize: 12.5, fontWeight: '700' },
+
+    // ===== Khối mục =====
+    section: {
+        backgroundColor: '#fff',
+        marginHorizontal: 14,
+        marginTop: 14,
+        borderRadius: 16,
+        padding: 16,
+        ...SHADOW.card,
+    },
+    sectionHead: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+    sectionTitle: { fontSize: 15, fontWeight: '800', color: '#1f2a3d' },
+    sectionHint: { fontSize: 12, color: '#8a94a6', marginTop: 8, marginBottom: 6, lineHeight: 17 },
+
+    // Mục tiêu
+    progressRow: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 12, gap: 8, flexWrap: 'wrap' },
+    progressText: { fontSize: 12, color: '#5b6b85' },
+    progressTrack: { height: 8, borderRadius: 4, backgroundColor: '#eef1f6', marginTop: 6, overflow: 'hidden' },
+    progressFill: { height: 8, borderRadius: 4, backgroundColor: BLUE },
+    goalRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 10,
+        paddingVertical: 11,
+        paddingHorizontal: 10,
+        borderRadius: 12,
+        marginTop: 4,
+    },
+    goalRowPicked: { backgroundColor: '#f5f8fd' },
+    goalLabel: { fontSize: 14, fontWeight: '700', color: '#1f2a3d' },
+    goalMin: { fontSize: 12, fontWeight: '500', color: '#8a94a6' },
+    goalExplain: { fontSize: 12.5, color: '#5b6b85', marginTop: 4, lineHeight: 18 },
+    goalRight: { alignItems: 'flex-end', gap: 4 },
+    goalNeed: { fontSize: 17, fontWeight: '800', color: BLUE },
+    goalChip: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 10 },
+    goalChipText: { fontSize: 11, fontWeight: '700' },
+
+    // Dự đoán
+    legend: { flexDirection: 'row', flexWrap: 'wrap', gap: 14, marginBottom: 4 },
+    legendItem: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+    legendSwatch: { width: 14, height: 6, borderRadius: 3 },
+    legendAvg: { width: 2, height: 12, backgroundColor: '#1f2a3d' },
+    legendPass: { width: 2, height: 12, backgroundColor: '#e57373' },
+    legendText: { fontSize: 11, color: '#8a94a6' },
+
+    predRow: { paddingVertical: 12, borderTopWidth: 1, borderTopColor: '#f1f3f7' },
+    predTop: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+    predName: { fontSize: 14, fontWeight: '700', color: '#1f2a3d' },
+    predMeta: { fontSize: 11.5, color: '#8a94a6', marginTop: 2 },
+    predScoreBox: { alignItems: 'flex-end' },
+    predScore: { fontSize: 20, fontWeight: '800' },
+    predLetter: { fontSize: 11.5, fontWeight: '700' },
+    predTrack: { height: 8, borderRadius: 4, backgroundColor: '#eef1f6', marginTop: 9, position: 'relative' },
+    predFill: { height: 8, borderRadius: 4, opacity: 0.85 },
+    predAvgMark: { position: 'absolute', top: -3, width: 2, height: 14, marginLeft: -1, backgroundColor: '#1f2a3d' },
+    predPassMark: { position: 'absolute', top: -3, width: 2, height: 14, marginLeft: -1, backgroundColor: '#e57373' },
+    predFoot: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 7 },
+    confDot: { width: 7, height: 7, borderRadius: 4 },
+    predFootText: { flex: 1, fontSize: 11.5, color: '#8a94a6' },
+
+    // ===== Thẻ trên trang chủ =====
+    previewCard: {
+        backgroundColor: '#fff',
+        borderRadius: 16,
+        padding: 14,
+        ...SHADOW.card,
+    },
+    previewHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 },
+    previewTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+    previewTitle: { fontSize: 15, fontWeight: '800', color: '#1f2a3d' },
+    previewBadge: { minWidth: 20, height: 20, borderRadius: 10, paddingHorizontal: 6, alignItems: 'center', justifyContent: 'center' },
+    previewBadgeText: { color: '#fff', fontSize: 11, fontWeight: '800' },
+    previewAll: { fontSize: 12.5, color: BLUE, fontWeight: '700' },
+    previewItem: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 9 },
+    previewItemBorder: { borderTopWidth: 1, borderTopColor: '#f1f3f7' },
+    previewIcon: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+    previewText: { flex: 1, minWidth: 0, fontSize: 13, color: '#1f2a3d', fontWeight: '600', lineHeight: 18 },
+    previewSkeleton: { height: 14, borderRadius: 7, backgroundColor: '#eef1f6', marginVertical: 9 },
+});

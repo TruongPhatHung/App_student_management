@@ -4,6 +4,10 @@ export const styles = StyleSheet.create({
   // ==========================================
   // 1. GLOBAL & LAYOUT
   // ==========================================
+   safeContainer: {
+    flex: 1,
+    backgroundColor: '#214D8A',
+  },
   container: {
     flex: 1,
     backgroundColor: '#F5F6FA',

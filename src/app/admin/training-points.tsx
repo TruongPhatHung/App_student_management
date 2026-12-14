@@ -1,643 +1,700 @@
+// app/admin/training-points.tsx — Tổng kết học kỳ
+//
+// Điểm trung bình, xếp loại học lực tính TỰ ĐỘNG từ điểm giảng viên nhập.
+// Admin chỉ nhập điểm rèn luyện; xếp loại rèn luyện cũng tự suy ra.
+
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { useRouter } from 'expo-router';
-import AppHeader from '../../components/AppHeader';
-import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Alert, FlatList, Modal, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  ActivityIndicator,
+  FlatList,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  ScrollView,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import AppHeader from '../../components/AppHeader';
+
+import Head from 'expo-router/head';
 import { API_URL } from '../../config/api';
+import {
+  academicRank,
+  conductRank,
+  formatVN,
+  overallRank,
+  toLetter,
+} from '../../constants/grading';
+import { currentSemester, mergeSemesters } from '../../constants/semesters';
+import { confirmAction, notify } from '../../utils/confirm';
+import { styles } from '../../a_styles/style_training_points';
 
-interface Faculty { _id: string; name: string; code: string; }
-interface Department { _id: string; name: string; code: string; facultyId: string; }
-interface Semester { _id: string; semesterNumber: number; academicYear?: string; }
-interface Student { _id: string; id?: string; fullName: string; studentId: string; class: string; facultyId: string; departmentId?: string; trainingPoint?: number; }
+// ===================== Kiểu dữ liệu =====================
 
-export default function AdminTrainingPointsScreen() {
-  const router = useRouter();
-  const [students, setStudents] = useState<Student[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [submittingId, setSubmittingId] = useState<string | null>(null);
+interface Faculty { _id: string; name: string; code: string }
+interface Department { _id: string; name: string; code: string; facultyId: string }
 
-  const [semesters, setSemesters] = useState<Semester[]>([]);
-  const [selectedSemester, setSelectedSemester] = useState<Semester | null>(null);
-  const [showSemesterModal, setShowSemesterModal] = useState(false);
+interface CourseRow {
+  courseCode?: string;
+  courseName?: string;
+  credits: number;
+  midtermScore: number | null;
+  finalScore: number | null;
+  score10: number | null;
+  point4: number | null;
+  letter: string | null;
+}
+
+interface SummaryRow {
+  studentId: string;
+  studentCode: string;
+  fullName: string;
+  class?: string;
+
+  gradedCount: number;
+  totalCredits: number;
+  earnedCredits: number;
+  debtCredits: number;
+  gpa10: number | null;
+  gpa4: number | null;
+
+  trainingPoint: number | null;
+  courses: CourseRow[];
+}
+
+/** Dòng trên màn: điểm rèn luyện giữ dạng chuỗi để gõ tự nhiên */
+interface Row extends SummaryRow {
+  conduct: string;
+  originalConduct: string;
+}
+
+type FilterKey = 'semester' | 'faculty' | 'department' | 'class';
+
+// ===================== Tiện ích =====================
+
+const conductValid = (v: string): boolean => {
+  const t = v.trim();
+  if (t === '') return true;
+  const n = Number(t.replace(',', '.'));
+  return Number.isFinite(n) && n >= 0 && n <= 100;
+};
+
+async function requestJSON(url: string, options: RequestInit = {}) {
+  const res = await fetch(url, options);
+  const raw = await res.text();
+  let body: any = null;
+  try {
+    body = raw ? JSON.parse(raw) : null;
+  } catch {
+    body = null;
+  }
+  if (!res.ok) {
+    const err: any = new Error(
+      body?.message ||
+      (res.status === 401 ? 'Phiên đăng nhập đã hết hạn' : `Máy chủ trả lỗi ${res.status}`)
+    );
+    err.status = res.status;
+    throw err;
+  }
+  return body;
+}
+
+// ===================== Màn hình =====================
+
+export default function SemesterSummaryScreen() {
+  const [token, setToken] = useState<string | null>(null);
 
   const [faculties, setFaculties] = useState<Faculty[]>([]);
-  const [selectedFacultyId, setSelectedFacultyId] = useState<string | null>(null);
-  const [showFacultyModal, setShowFacultyModal] = useState(false);
-
   const [departments, setDepartments] = useState<Department[]>([]);
-  const [selectedDepartmentId, setSelectedDepartmentId] = useState<string | null>(null);
-  const [showDepartmentModal, setShowDepartmentModal] = useState(false);
+  const [classes, setClasses] = useState<string[]>([]);
 
-  const [selectedClassStr, setSelectedClassStr] = useState<string | null>(null);
-  const [showClassModal, setShowClassModal] = useState(false);
+  const [semester, setSemester] = useState(currentSemester());
+  const [faculty, setFaculty] = useState<Faculty | null>(null);
+  const [department, setDepartment] = useState<Department | null>(null);
+  const [klass, setKlass] = useState<string | null>(null);
 
-  // Hàm hỗ trợ đọc JSON an toàn, tránh vỡ màn hình do lỗi HTML
-  const safeFetchJSON = async (url: string, options: any) => {
-    const response = await fetch(url, options);
-    const text = await response.text();
-    try {
-      return JSON.parse(text);
-    } catch (e) {
-      return { success: false, data: [] };
-    }
-  };
+  const [activeFilter, setActiveFilter] = useState<FilterKey | null>(null);
+  const [detail, setDetail] = useState<Row | null>(null);
 
-  const fetchSemesters = async () => {
-    const defaultSemesters = [
-      { _id: '1', semesterNumber: 1 },
-      { _id: '2', semesterNumber: 2 },
-      { _id: '3', semesterNumber: 3 }
-    ];
+  const [rows, setRows] = useState<Row[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadingRows, setLoadingRows] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [loadError, setLoadError] = useState('');
 
-    try {
-      const token = await AsyncStorage.getItem('token');
-      const result = await safeFetchJSON(`${API_URL}/curriculum`, {
-        headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' }
-      });
+  const authHeaders = useMemo(
+    () => ({ 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }),
+    [token]
+  );
 
-      let semesterList: Semester[] = [];
-      if (result.success && result.data && Array.isArray(result.data)) {
-        const semesterMap = new Map();
-        result.data.forEach((item: any) => {
-          if (item.semester && !semesterMap.has(item.semester)) {
-            semesterMap.set(item.semester, {
-              _id: item._id,
-              semesterNumber: parseInt(item.semester.replace('HK', '')),
-              academicYear: item.academicYear
-            });
-          }
-        });
-        semesterList = Array.from(semesterMap.values());
-      }
+  const allSemesters = useMemo(() => mergeSemesters([]), []);
 
-      if (semesterList.length === 0) semesterList = defaultSemesters;
-
-      const sortedData = semesterList.sort((a, b) => a.semesterNumber - b.semesterNumber);
-      setSemesters(sortedData);
-      setSelectedSemester(sortedData[0]);
-    } catch (error) {
-      console.error('Lỗi tải học kỳ:', error);
-      setSemesters(defaultSemesters);
-      setSelectedSemester(defaultSemesters[0]);
-    }
-  };
-
-  const fetchFaculties = async () => {
-    try {
-      const token = await AsyncStorage.getItem('token');
-      const result = await safeFetchJSON(`${API_URL}/faculties`, {
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
-
-      let facultyList: Faculty[] = [];
-      if (result.success && result.faculties) facultyList = result.faculties;
-      else if (Array.isArray(result)) facultyList = result;
-      else if (result.data && Array.isArray(result.data)) facultyList = result.data;
-
-      setFaculties(facultyList);
-      if (facultyList.length > 0) setSelectedFacultyId(facultyList[0]._id);
-    } catch (error) {
-      console.error('Lỗi tải khoa:', error);
-    }
-  };
-
-  const fetchDepartments = async () => {
-    try {
-      const token = await AsyncStorage.getItem('token');
-      const result = await safeFetchJSON(`${API_URL}/departments`, {
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
-
-      let departmentList: Department[] = [];
-      if (result.success && result.departments) departmentList = result.departments;
-      else if (Array.isArray(result)) departmentList = result;
-      else if (result.data && Array.isArray(result.data)) departmentList = result.data;
-
-      setDepartments(departmentList);
-      if (departmentList.length > 0) setSelectedDepartmentId(departmentList[0]._id);
-    } catch (error) {
-      console.error('Lỗi tải ngành:', error);
-    }
-  };
-
-  const fetchStudentsByFilters = async () => {
-    if (!selectedSemester) return;
-
-    try {
-      setLoading(true);
-      const token = await AsyncStorage.getItem('token');
-      const params = new URLSearchParams();
-      params.append('semesterNumber', selectedSemester.semesterNumber.toString());
-      if (selectedFacultyId) params.append('facultyId', selectedFacultyId);
-      if (selectedDepartmentId) params.append('departmentId', selectedDepartmentId);
-
-      const result = await safeFetchJSON(`${API_URL}/students/all?${params.toString()}`, {
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
-
-      if (result.success || result.students) {
-        setStudents(result.students || result.data || []);
-      } else {
-        Alert.alert('Thất bại', result.message || 'Không thể lấy dữ liệu sinh viên');
-        setStudents([]);
-      }
-    } catch (error) {
-      Alert.alert('Lỗi', 'Mất kết nối tới server');
-      setStudents([]);
-    } finally {
-      setLoading(false);
-    }
-  };
+  // ---------- Dữ liệu nền ----------
 
   useEffect(() => {
-    fetchSemesters();
-    fetchFaculties();
-    fetchDepartments();
+    AsyncStorage.getItem('token').then(setToken);
   }, []);
 
+  const loadBase = useCallback(async () => {
+    const results = await Promise.allSettled([
+      requestJSON(`${API_URL}/faculties`, { headers: authHeaders }),
+      requestJSON(`${API_URL}/departments`, { headers: authHeaders }),
+      requestJSON(`${API_URL}/students/all`, { headers: authHeaders }),
+    ]);
+
+    const pick = (i: number, ...keys: string[]) => {
+      const r = results[i];
+      if (r.status !== 'fulfilled') return [];
+      for (const k of keys) if (Array.isArray(r.value?.[k])) return r.value[k];
+      return Array.isArray(r.value) ? r.value : [];
+    };
+
+    const facs: Faculty[] = pick(0, 'faculties', 'data');
+    const deps: Department[] = pick(1, 'departments', 'data');
+    const studs: any[] = pick(2, 'students', 'data');
+
+    setFaculties(facs);
+    setDepartments(deps);
+    setClasses(
+      Array.from(new Set(studs.map((s) => s.class).filter(Boolean))).sort() as string[]
+    );
+
+    if (facs.length > 0) setFaculty((f) => f || facs[0]);
+    setLoading(false);
+  }, [authHeaders]);
+
   useEffect(() => {
-    if (selectedSemester) fetchStudentsByFilters();
-  }, [selectedSemester, selectedFacultyId, selectedDepartmentId]);
+    if (!token) return;
+    loadBase();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token]);
 
-  const validStudents = useMemo(() => {
-    let filtered = students;
-    if (selectedFacultyId) {
-      filtered = filtered.filter(s => s.facultyId === selectedFacultyId || (s as any).facultyId?._id === selectedFacultyId);
-    }
-    if (selectedDepartmentId) {
-      filtered = filtered.filter(s => s.departmentId === selectedDepartmentId || (s as any).departmentId?._id === selectedDepartmentId);
-    }
-    return filtered;
-  }, [students, selectedFacultyId, selectedDepartmentId]);
+  // ---------- Tổng kết ----------
 
-  const availableClasses = useMemo(() => {
-    const classSet = new Set(validStudents.map(s => s.class).filter(c => c && c.trim() !== ''));
-    return Array.from(classSet).sort();
-  }, [validStudents]);
-
-  useEffect(() => {
-    if (availableClasses.length > 0) {
-      if (!selectedClassStr || !availableClasses.includes(selectedClassStr)) setSelectedClassStr(availableClasses[0]);
-    } else {
-      setSelectedClassStr(null);
-    }
-  }, [availableClasses, selectedClassStr]);
-
-  const filteredStudents = useMemo(() => {
-    if (!selectedClassStr) return validStudents;
-    return validStudents.filter(s => s.class === selectedClassStr);
-  }, [validStudents, selectedClassStr]);
-
-  const handleSelectFaculty = (facultyId: string) => {
-    setSelectedFacultyId(facultyId);
-    setShowFacultyModal(false);
-    setSelectedClassStr(null);
-    const deptInFaculty = departments.filter(d => d.facultyId === facultyId);
-    setSelectedDepartmentId(deptInFaculty.length > 0 ? deptInFaculty[0]._id : null);
-  };
-
-  const handleSelectDepartment = (departmentId: string) => {
-    setSelectedDepartmentId(departmentId);
-    setShowDepartmentModal(false);
-    setSelectedClassStr(null);
-  };
-
-  const changeLocalPoint = (id: string, value: string) => {
-    const point = parseInt(value) || 0;
-    setStudents(prev => prev.map(s => (s._id === id || s.id === id) ? { ...s, trainingPoint: point } : s));
-  };
-
-  const savePoint = async (id: string, point: number) => {
-    if (!selectedSemester) return Alert.alert('Lỗi', 'Vui lòng chọn học kỳ!');
-    if (point < 0 || point > 100) return Alert.alert('Cảnh báo', 'Điểm rèn luyện từ 0 đến 100!');
+  const loadSummary = useCallback(async () => {
+    if (!token) return;
+    setLoadingRows(true);
+    setLoadError('');
 
     try {
-      setSubmittingId(id);
-      const token = await AsyncStorage.getItem('token');
-      const response = await fetch(`${API_URL}/students/${id}/training-point`, {
-        method: 'PUT',
-        headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ trainingPoint: point, semesterNumber: selectedSemester.semesterNumber })
-      });
-      const data = await response.json();
+      const params = new URLSearchParams({ semester });
+      if (klass) params.append('targetClass', klass);
+      if (faculty) params.append('facultyId', faculty._id);
+      if (department) params.append('departmentId', department._id);
 
-      if (response.ok || data.success) Alert.alert('Thành công', `Đã lưu điểm rèn luyện Học kỳ ${selectedSemester.semesterNumber}!`);
-      else Alert.alert('Lỗi', data.message || 'Cập nhật thất bại');
-    } catch (error) {
-      Alert.alert('Lỗi', 'Không thể lưu điểm');
+      const body = await requestJSON(
+        `${API_URL}/grades/summary?${params.toString()}`,
+        { headers: authHeaders }
+      );
+
+      const list: SummaryRow[] = body?.data || [];
+      setRows(
+        list.map((r) => {
+          const c = r.trainingPoint != null ? String(r.trainingPoint) : '';
+          return { ...r, conduct: c, originalConduct: c };
+        })
+      );
+    } catch (err: any) {
+      setLoadError(err.message);
+      setRows([]);
     } finally {
-      setSubmittingId(null);
+      setLoadingRows(false);
+    }
+  }, [token, authHeaders, semester, klass, faculty, department]);
+
+  useEffect(() => {
+    if (!loading) loadSummary();
+  }, [loading, loadSummary]);
+
+  // ---------- Nhập điểm rèn luyện ----------
+
+  const setConduct = (studentId: string, value: string) => {
+    setRows((prev) =>
+      prev.map((r) => (r.studentId === studentId ? { ...r, conduct: value } : r))
+    );
+  };
+
+  const changed = useMemo(
+    () => rows.filter((r) => r.conduct !== r.originalConduct),
+    [rows]
+  );
+
+  const invalid = useMemo(() => rows.filter((r) => !conductValid(r.conduct)), [rows]);
+
+  const handleSave = async () => {
+    if (saving || changed.length === 0) return;
+
+    if (invalid.length > 0) {
+      return notify(
+        'Điểm không hợp lệ',
+        `${invalid.length} dòng có điểm rèn luyện ngoài khoảng 0–100.`
+      );
+    }
+
+    const ok = await confirmAction(
+      'Lưu điểm rèn luyện',
+      `Lưu ${changed.length} dòng điểm rèn luyện, học kỳ ${semester}?`,
+      'Lưu',
+      'Huỷ'
+    );
+    if (!ok) return;
+
+    setSaving(true);
+    try {
+      // Ô để trống = xoá điểm của kỳ đó, backend hiểu point rỗng là xoá
+      const body = await requestJSON(`${API_URL}/training-points/bulk`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          semester,
+          rows: changed.map((r) => ({
+            studentId: r.studentId,
+            point: r.conduct.trim(),
+          })),
+        }),
+      });
+
+      let msg = body?.message || 'Đã lưu điểm rèn luyện';
+      if (Array.isArray(body?.failed) && body.failed.length > 0) {
+        msg +=
+          '\n\nBỏ qua:\n' +
+          body.failed.slice(0, 5).map((f: any) => `• ${f.reason}`).join('\n');
+      }
+
+      await notify('Đã lưu', msg);
+      await loadSummary();
+    } catch (err: any) {
+      await notify('Không lưu được', err.message);
+    } finally {
+      setSaving(false);
     }
   };
 
+  // ---------- Bộ lọc ----------
+
+  const filterConfig: Record<
+    FilterKey,
+    { title: string; data: any[]; label: (x: any) => string; on: (x: any) => boolean; pick: (x: any) => void }
+  > = {
+    semester: {
+      title: 'Chọn Học kỳ',
+      data: allSemesters,
+      label: (s) => s,
+      on: (s) => semester === s,
+      pick: setSemester,
+    },
+    faculty: {
+      title: 'Chọn Khoa',
+      data: faculties,
+      label: (f) => `${f.name} (${f.code})`,
+      on: (f) => faculty?._id === f._id,
+      pick: (f) => {
+        setFaculty(f);
+        setDepartment(null);
+      },
+    },
+    department: {
+      title: 'Chọn Ngành',
+      data: faculty ? departments.filter((d) => d.facultyId === faculty._id) : departments,
+      label: (d) => `${d.name} (${d.code})`,
+      on: (d) => department?._id === d._id,
+      pick: setDepartment,
+    },
+    class: {
+      title: 'Chọn Lớp',
+      data: classes,
+      label: (c) => c,
+      on: (c) => klass === c,
+      pick: setKlass,
+    },
+  };
+
+  const renderFilterModal = () => {
+    if (!activeFilter) return null;
+    const cfg = filterConfig[activeFilter];
+
+    return (
+      <Modal visible transparent animationType="fade" onRequestClose={() => setActiveFilter(null)}>
+        <View style={styles.modalOverlay}>
+          <TouchableOpacity activeOpacity={1} style={styles.modalContent} onPress={() => { }}>
+            <Text style={styles.modalTitle}>{cfg.title}</Text>
+
+            <FlatList
+              data={cfg.data}
+              keyExtractor={(item, i) => String(item?._id ?? item ?? i)}
+              renderItem={({ item }) => {
+                const on = cfg.on(item);
+                return (
+                  <TouchableOpacity
+                    style={[styles.modalItem, on && styles.modalItemSelected]}
+                    onPress={() => {
+                      cfg.pick(item);
+                      setActiveFilter(null);
+                    }}
+                  >
+                    <Text style={[styles.modalItemText, on && styles.modalItemTextSelected]}>
+                      {cfg.label(item)}
+                    </Text>
+                    {on && <Ionicons name="checkmark" size={20} color="#1890ff" />}
+                  </TouchableOpacity>
+                );
+              }}
+              ListEmptyComponent={<Text style={styles.emptyText}>Không có dữ liệu</Text>}
+            />
+
+            <TouchableOpacity style={styles.modalCloseBtn} onPress={() => setActiveFilter(null)}>
+              <Text style={styles.modalCloseText}>Đóng</Text>
+            </TouchableOpacity>
+          </TouchableOpacity>
+        </View>
+      </Modal>
+    );
+  };
+
+  // ---------- Render ----------
+
+  const FilterBox = ({ label, value, onPress }: { label: string; value?: string | null; onPress: () => void }) => (
+    <TouchableOpacity style={styles.filterBox} onPress={onPress}>
+      <Text style={styles.filterLabel}>{label}</Text>
+      <Text style={styles.filterValue} numberOfLines={1}>
+        {value || 'Tất cả'}
+      </Text>
+    </TouchableOpacity>
+  );
+
+  const renderRow = ({ item }: { item: Row }) => {
+    const ac = academicRank(item.gpa4);
+    const conductNum =
+      item.conduct.trim() === '' ? null : Number(item.conduct.replace(',', '.'));
+    const cd = conductRank(conductNum);
+    const ov = overallRank(item.gpa4, conductNum);
+    const bad = !conductValid(item.conduct);
+    const edited = item.conduct !== item.originalConduct;
+
+    return (
+      <TouchableOpacity
+        style={[styles.card, edited && styles.cardEdited]}
+        activeOpacity={0.8}
+        onPress={() => setDetail(item)}
+      >
+        <View style={styles.cardHeader}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.name} numberOfLines={1}>
+              {item.fullName}
+            </Text>
+            <Text style={styles.code}>
+              {item.studentCode}
+              {item.class ? ` · ${item.class}` : ''}
+            </Text>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color="#ccc" />
+        </View>
+
+        {/* Bốn ô tự tính từ điểm giảng viên nhập */}
+        <View style={styles.statsRow}>
+          <View style={styles.statBox}>
+            <Text style={styles.statValue}>{formatVN(item.gpa10)}</Text>
+            <Text style={styles.statLabel}>ĐTB hệ 10</Text>
+          </View>
+          <View style={styles.statBox}>
+            <Text style={styles.statValue}>{formatVN(item.gpa4)}</Text>
+            <Text style={styles.statLabel}>Hệ 4</Text>
+          </View>
+          <View style={styles.statBox}>
+            <Text style={[styles.statValue, { color: ac.color, fontSize: 14 }]}>
+              {ac.label}
+            </Text>
+            <Text style={styles.statLabel}>Học lực</Text>
+          </View>
+          <View style={styles.statBox}>
+            <Text style={styles.statValue}>
+              {item.earnedCredits}
+              <Text style={styles.statSub}>/{item.totalCredits}</Text>
+            </Text>
+            <Text style={styles.statLabel}>TC đạt</Text>
+          </View>
+        </View>
+
+        {item.gradedCount === 0 && (
+          <Text style={styles.noGrade}>
+            Chưa có môn nào đủ điểm trong học kỳ này
+          </Text>
+        )}
+
+        {/* Ô nhập duy nhất: điểm rèn luyện */}
+        <View style={styles.conductRow}>
+          <Text style={styles.conductLabel}>Điểm rèn luyện</Text>
+
+          <TextInput
+            style={[styles.conductInput, bad && styles.conductInputBad]}
+            value={item.conduct}
+            onChangeText={(v) => setConduct(item.studentId, v)}
+            placeholder="—"
+            placeholderTextColor="#ccc"
+            keyboardType="number-pad"
+            maxLength={3}
+          />
+
+          <View style={[styles.conductChip, { backgroundColor: `${cd.color}1A` }]}>
+            <Text style={[styles.conductChipText, { color: cd.color }]}>
+              {cd.label}
+            </Text>
+          </View>
+        </View>
+
+        {/* Danh hiệu cuối kỳ: bậc thấp hơn giữa học lực và rèn luyện */}
+        <View style={[styles.overallRow, { backgroundColor: `${ov.color}12` }]}>
+          <Ionicons
+            name={ov.level >= 4 ? 'trophy' : 'ribbon-outline'}
+            size={16}
+            color={ov.color}
+          />
+          <Text style={styles.overallLabel}>Xếp loại cuối kỳ</Text>
+          <Text style={[styles.overallValue, { color: ov.color }]}>{ov.label}</Text>
+        </View>
+
+        {ov.reason ? <Text style={styles.overallReason}>{ov.reason}</Text> : null}
+      </TouchableOpacity>
+    );
+  };
+
+  if (loading) {
+    return (
+      <SafeAreaView style={styles.safeContainer} edges={['top']}>
+        <Head>
+          <title>TỔNG KẾT HỌC KÌ</title>
+        </Head>
+        <AppHeader title="Tổng kết học kỳ" backFallback="/admin/dashboard" />
+        <View style={styles.centerBox}>
+          <ActivityIndicator size="large" color="#214D8A" />
+        </View>
+      </SafeAreaView>
+    );
+  }
+
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
+    <SafeAreaView style={styles.safeContainer} edges={['top']}>
       <AppHeader
-        title="Chấm Điểm Rèn Luyện"
+        title="Tổng kết học kỳ"
+        subtitle={`${semester}${klass ? ` · ${klass}` : ''}`}
         backFallback="/admin/dashboard"
-        actions={[
-          { icon: 'refresh', onPress: fetchStudentsByFilters },
-        ]}
+        actions={[{ icon: 'refresh-outline', onPress: loadSummary }]}
       />
 
-      <View style={styles.body}>
+      <KeyboardAvoidingView
+        style={styles.container}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        keyboardVerticalOffset={80}
+      >
+        <View style={styles.filtersContainer}>
+          <View style={styles.filterRow}>
+            <FilterBox label="Học kỳ" value={semester} onPress={() => setActiveFilter('semester')} />
+            <FilterBox label="Lớp" value={klass} onPress={() => setActiveFilter('class')} />
+          </View>
+          <View style={styles.filterRow}>
+            <FilterBox label="Khoa" value={faculty?.name} onPress={() => setActiveFilter('faculty')} />
+            <FilterBox
+              label="Ngành"
+              value={department?.name}
+              onPress={() => setActiveFilter('department')}
+            />
+          </View>
+        </View>
 
-      <View style={styles.semesterContainer}>
-        <Text style={styles.semesterLabel}>Học kỳ:</Text>
-        <TouchableOpacity style={styles.semesterSelector} onPress={() => setShowSemesterModal(true)}>
-          <Text style={styles.semesterSelectorText}>
-            {selectedSemester ? `Học kỳ ${selectedSemester.semesterNumber}` : "Không có dữ liệu"}
-          </Text>
-          <Ionicons name="chevron-down" size={20} color="#555" />
-        </TouchableOpacity>
-      </View>
+        {loadError ? (
+          <TouchableOpacity style={styles.errorBanner} onPress={loadSummary}>
+            <Ionicons name="warning-outline" size={16} color="#ad6800" />
+            <Text style={styles.errorBannerText}>{loadError}</Text>
+          </TouchableOpacity>
+        ) : null}
 
-      <View style={styles.filterContainer}>
-        <TouchableOpacity style={styles.filterBox} onPress={() => setShowFacultyModal(true)}>
-          <Text style={styles.filterLabel}>Khoa:</Text>
-          <Text style={styles.filterValue} numberOfLines={1}>
-            {selectedFacultyId ? faculties.find(f => f._id === selectedFacultyId)?.name || 'Chọn Khoa' : 'Chọn Khoa'}
-          </Text>
-          <Ionicons name="chevron-down" size={16} color="#777" />
-        </TouchableOpacity>
-
-        <TouchableOpacity style={styles.filterBox} onPress={() => setShowDepartmentModal(true)} disabled={!selectedFacultyId}>
-          <Text style={styles.filterLabel}>Ngành:</Text>
-          <Text style={styles.filterValue} numberOfLines={1}>
-            {selectedDepartmentId ? departments.find(d => d._id === selectedDepartmentId)?.name || 'Chọn Ngành' : 'Chọn Ngành'}
-          </Text>
-          <Ionicons name="chevron-down" size={16} color="#777" />
-        </TouchableOpacity>
-
-        <TouchableOpacity style={styles.filterBox} onPress={() => setShowClassModal(true)} disabled={availableClasses.length === 0}>
-          <Text style={styles.filterLabel}>Lớp:</Text>
-          <Text style={styles.filterValue} numberOfLines={1}>
-            {selectedClassStr ? selectedClassStr : 'Chọn Lớp'}
-          </Text>
-          <Ionicons name="chevron-down" size={16} color="#777" />
-        </TouchableOpacity>
-      </View>
-
-      {loading ? (
-        <ActivityIndicator size="large" color="#4CAF50" style={{ flex: 1 }} />
-      ) : (
-        <FlatList
-          data={filteredStudents}
-          keyExtractor={(item) => item._id || item.id || ''}
-          contentContainerStyle={{ padding: 16 }}
-          renderItem={({ item }) => (
-            <View style={styles.studentCard}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.nameText}>{item.fullName}</Text>
-                <Text style={styles.subText}>MSSV: {item.studentId || 'Chưa cập nhật'}</Text>
-                <Text style={styles.subText}>Lớp: {item.class || 'Trống'}</Text>
+        {loadingRows ? (
+          <View style={styles.centerBox}>
+            <ActivityIndicator size="large" color="#214D8A" />
+          </View>
+        ) : (
+          <FlatList
+            data={rows}
+            keyExtractor={(item) => item.studentId}
+            renderItem={renderRow}
+            contentContainerStyle={styles.listContent}
+            keyboardShouldPersistTaps="handled"
+            ListEmptyComponent={
+              <View style={styles.centerBox}>
+                <Ionicons name="people-outline" size={52} color="#ccc" />
+                <Text style={styles.emptyText}>
+                  Không có sinh viên nào khớp bộ lọc
+                </Text>
               </View>
-              <View style={styles.scoreAction}>
-                <TextInput
-                  style={styles.inputScore}
-                  keyboardType="numeric"
-                  value={(item.trainingPoint ?? 0).toString()}
-                  onChangeText={(val) => changeLocalPoint(item._id || item.id || '', val)}
-                  maxLength={3}
-                />
-                <TouchableOpacity
-                  style={styles.btnSave}
-                  onPress={() => savePoint(item._id || item.id || '', item.trainingPoint || 0)}
-                  disabled={submittingId === (item._id || item.id)}
-                >
-                  {submittingId === (item._id || item.id) ? (
-                    <ActivityIndicator size="small" color="#fff" />
-                  ) : (
-                    <Ionicons name="cloud-upload-outline" size={20} color="#fff" />
-                  )}
-                </TouchableOpacity>
-              </View>
+            }
+          />
+        )}
+
+        {rows.length > 0 && (
+          <View style={styles.saveBar}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.saveInfo}>
+                {changed.length === 0
+                  ? 'Chưa có thay đổi'
+                  : `${changed.length} dòng đã sửa`}
+              </Text>
+              {invalid.length > 0 && (
+                <Text style={styles.saveWarn}>
+                  {invalid.length} dòng ngoài khoảng 0–100
+                </Text>
+              )}
             </View>
-          )}
-          ListEmptyComponent={
-            <Text style={styles.emptyText}>
-              {students.length === 0 ? 'Chưa có dữ liệu sinh viên với bộ lọc này' : 'Không có sinh viên trong lớp này'}
+
+            <TouchableOpacity
+              style={[
+                styles.saveButton,
+                (changed.length === 0 || invalid.length > 0 || saving) &&
+                styles.saveButtonDisabled,
+              ]}
+              onPress={handleSave}
+              disabled={changed.length === 0 || invalid.length > 0 || saving}
+            >
+              {saving ? (
+                <ActivityIndicator color="#fff" />
+              ) : (
+                <>
+                  <Ionicons name="save-outline" size={18} color="#fff" />
+                  <Text style={styles.saveButtonText}>Lưu</Text>
+                </>
+              )}
+            </TouchableOpacity>
+          </View>
+        )}
+      </KeyboardAvoidingView>
+
+      {renderFilterModal()}
+
+      {/* Bảng điểm chi tiết từng môn */}
+      <Modal
+        visible={!!detail}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setDetail(null)}
+      >
+        <View style={styles.sheetOverlay}>
+          <View style={styles.sheet}>
+            <View style={styles.sheetHandle} />
+
+            <Text style={styles.sheetTitle}>{detail?.fullName}</Text>
+            <Text style={styles.sheetSubtitle}>
+              {detail?.studentCode} · {detail?.class} · {semester}
             </Text>
-          }
-        />
-      )}
 
-      <Modal visible={showSemesterModal} transparent={true} animationType="fade">
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
-            <Text style={styles.modalTitle}>Chọn học kỳ</Text>
-            <FlatList
-              data={semesters}
-              keyExtractor={(item) => item._id || item.semesterNumber.toString()}
-              renderItem={({ item }) => (
-                <TouchableOpacity
-                  style={[styles.modalItem, selectedSemester?.semesterNumber === item.semesterNumber && styles.modalItemSelected]}
-                  onPress={() => { setSelectedSemester(item); setShowSemesterModal(false); }}
-                >
-                  <Text style={[styles.modalItemText, selectedSemester?.semesterNumber === item.semesterNumber && styles.modalItemTextSelected]}>
-                    Học kỳ {item.semesterNumber} {item.academicYear ? `(${item.academicYear})` : ''}
+            <View style={styles.transcriptHeader}>
+              <Text style={styles.thName}>Môn học</Text>
+              <Text style={styles.thNarrow}>TC</Text>
+              <Text style={styles.thNarrow}>TK</Text>
+              <Text style={styles.thNarrow}>Hệ 4</Text>
+              <Text style={styles.thNarrow}>Chữ</Text>
+            </View>
+
+            <ScrollView style={{ maxHeight: 320 }}>
+              {(detail?.courses || []).map((c, i) => (
+                <View key={`${c.courseCode}-${i}`} style={styles.transcriptRow}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.tcName} numberOfLines={2}>
+                      {c.courseName || 'Môn học'}
+                    </Text>
+                    <Text style={styles.tcCode}>{c.courseCode}</Text>
+                  </View>
+                  <Text style={styles.tdNarrow}>{c.credits || '—'}</Text>
+                  <Text style={styles.tdNarrow}>{formatVN(c.score10, 1)}</Text>
+                  <Text style={styles.tdNarrow}>{formatVN(c.point4, 2)}</Text>
+                  <Text style={[styles.tdNarrow, styles.tdLetter]}>
+                    {c.score10 != null ? toLetter(c.score10) : '—'}
                   </Text>
-                  {selectedSemester?.semesterNumber === item.semesterNumber && <Ionicons name="checkmark" size={20} color="#4CAF50" />}
-                </TouchableOpacity>
-              )}
-            />
-            <TouchableOpacity style={styles.modalCloseBtn} onPress={() => setShowSemesterModal(false)}>
-              <Text style={styles.modalCloseText}>Đóng</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
+                </View>
+              ))}
 
-      <Modal visible={showFacultyModal} transparent={true} animationType="fade">
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
-            <Text style={styles.modalTitle}>Chọn Khoa</Text>
-            <FlatList
-              data={faculties}
-              keyExtractor={(item) => item._id}
-              renderItem={({ item }) => (
-                <TouchableOpacity
-                  style={[styles.modalItem, selectedFacultyId === item._id && styles.modalItemSelected]}
-                  onPress={() => handleSelectFaculty(item._id)}
+              {(detail?.courses || []).length === 0 && (
+                <Text style={styles.emptyText}>
+                  Chưa có điểm môn nào trong học kỳ này
+                </Text>
+              )}
+            </ScrollView>
+
+            <View style={styles.sheetSummary}>
+              <Text style={styles.sheetSummaryLine}>
+                Điểm trung bình học kỳ hệ 10:{' '}
+                <Text style={styles.bold}>{formatVN(detail?.gpa10 ?? null)}</Text>
+                {'   '}hệ 4:{' '}
+                <Text style={styles.bold}>{formatVN(detail?.gpa4 ?? null)}</Text>
+              </Text>
+              <Text style={styles.sheetSummaryLine}>
+                Tổng tín chỉ đạt:{' '}
+                <Text style={styles.bold}>{detail?.earnedCredits ?? 0}</Text>
+                {'   '}Tín chỉ nợ:{' '}
+                <Text style={styles.bold}>{detail?.debtCredits ?? 0}</Text>
+              </Text>
+              <Text style={styles.sheetSummaryLine}>
+                Xếp loại học lực:{' '}
+                <Text
+                  style={[
+                    styles.bold,
+                    { color: academicRank(detail?.gpa4 ?? null).color },
+                  ]}
                 >
-                  <Text style={[styles.modalItemText, selectedFacultyId === item._id && styles.modalItemTextSelected]}>
-                    {item.name} ({item.code})
+                  {academicRank(detail?.gpa4 ?? null).label}
+                </Text>
+              </Text>
+              <Text style={styles.sheetSummaryLine}>
+                Điểm rèn luyện học kỳ:{' '}
+                <Text style={styles.bold}>{detail?.conduct || '—'}</Text>
+                {'   '}Xếp loại rèn luyện:{' '}
+                <Text style={styles.bold}>
+                  {
+                    conductRank(
+                      detail?.conduct && detail.conduct.trim() !== ''
+                        ? Number(detail.conduct.replace(',', '.'))
+                        : null
+                    ).label
+                  }
+                </Text>
+              </Text>
+            </View>
+
+            {/* Danh hiệu cuối kỳ */}
+            {(() => {
+              const num =
+                detail?.conduct && detail.conduct.trim() !== ''
+                  ? Number(detail.conduct.replace(',', '.'))
+                  : null;
+              const ov = overallRank(detail?.gpa4 ?? null, num);
+              return (
+                <View
+                  style={[
+                    styles.sheetOverall,
+                    { backgroundColor: `${ov.color}14`, borderColor: ov.color },
+                  ]}
+                >
+                  <Text style={styles.sheetOverallLabel}>XẾP LOẠI CUỐI KỲ</Text>
+                  <Text style={[styles.sheetOverallValue, { color: ov.color }]}>
+                    {ov.label}
                   </Text>
-                  {selectedFacultyId === item._id && <Ionicons name="checkmark" size={20} color="#4CAF50" />}
-                </TouchableOpacity>
-              )}
-            />
-            <TouchableOpacity style={styles.modalCloseBtn} onPress={() => setShowFacultyModal(false)}>
-              <Text style={styles.modalCloseText}>Đóng</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
-
-      <Modal visible={showDepartmentModal} transparent={true} animationType="fade">
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
-            <Text style={styles.modalTitle}>Chọn Ngành</Text>
-            <FlatList
-              data={departments.filter(d => d.facultyId === selectedFacultyId)}
-              keyExtractor={(item) => item._id}
-              renderItem={({ item }) => (
-                <TouchableOpacity
-                  style={[styles.modalItem, selectedDepartmentId === item._id && styles.modalItemSelected]}
-                  onPress={() => handleSelectDepartment(item._id)}
-                >
-                  <Text style={[styles.modalItemText, selectedDepartmentId === item._id && styles.modalItemTextSelected]}>
-                    {item.name} ({item.code})
+                  <Text style={styles.sheetOverallNote}>
+                    {ov.reason ||
+                      'Lấy bậc thấp hơn giữa học lực và rèn luyện'}
                   </Text>
-                  {selectedDepartmentId === item._id && <Ionicons name="checkmark" size={20} color="#4CAF50" />}
-                </TouchableOpacity>
-              )}
-              ListEmptyComponent={<Text style={{ textAlign: 'center', marginTop: 10, color: '#888' }}>{selectedFacultyId ? 'Chưa có ngành nào' : 'Vui lòng chọn khoa trước'}</Text>}
-            />
-            <TouchableOpacity style={styles.modalCloseBtn} onPress={() => setShowDepartmentModal(false)}>
-              <Text style={styles.modalCloseText}>Đóng</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
+                </View>
+              );
+            })()}
 
-      <Modal visible={showClassModal} transparent={true} animationType="fade">
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
-            <Text style={styles.modalTitle}>Chọn Lớp</Text>
-            <FlatList
-              data={availableClasses}
-              keyExtractor={(item) => item}
-              renderItem={({ item }) => (
-                <TouchableOpacity
-                  style={[styles.modalItem, selectedClassStr === item && styles.modalItemSelected]}
-                  onPress={() => { setSelectedClassStr(item); setShowClassModal(false); }}
-                >
-                  <Text style={[styles.modalItemText, selectedClassStr === item && styles.modalItemTextSelected]}>{item}</Text>
-                  {selectedClassStr === item && <Ionicons name="checkmark" size={20} color="#4CAF50" />}
-                </TouchableOpacity>
-              )}
-              ListEmptyComponent={<Text style={{ textAlign: 'center', marginTop: 10, color: '#888' }}>Không có lớp nào</Text>}
-            />
-            <TouchableOpacity style={styles.modalCloseBtn} onPress={() => setShowClassModal(false)}>
+            <TouchableOpacity style={styles.modalCloseBtn} onPress={() => setDetail(null)}>
               <Text style={styles.modalCloseText}>Đóng</Text>
             </TouchableOpacity>
           </View>
         </View>
       </Modal>
-      </View>
     </SafeAreaView>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#214D8A',
-  },
-  body: {
-    flex: 1,
-    backgroundColor: '#f5f6fa',
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: '#214D8A',
-    paddingHorizontal: 16,
-    paddingVertical: 16,
-    elevation: 4,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.2,
-    shadowRadius: 2,
-
-
-  },
-  headerTitle: {
-    fontSize: 18,
-    fontWeight: 'bold',
-    color: '#ffffff',
-    marginTop: 40,
-
-  },
-  semesterContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#ffffff',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: '#eee',
-
-  },
-  semesterLabel: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: '#333',
-    marginRight: 10,
-  },
-  semesterSelector: {
-    flex: 1,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    backgroundColor: '#f9f9f9',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 6,
-    borderWidth: 1,
-    borderColor: '#ddd',
-  },
-  semesterSelectorText: {
-    fontSize: 14,
-    color: '#333',
-    fontWeight: '500',
-  },
-  filterContainer: {
-    flexDirection: 'row',
-    padding: 10,
-    backgroundColor: '#ffffff',
-    borderBottomWidth: 1,
-    borderBottomColor: '#eee',
-    justifyContent: 'space-between',
-  },
-  filterBox: {
-    flex: 1,
-    backgroundColor: '#f9f9f9',
-    padding: 8,
-    marginHorizontal: 4,
-    borderRadius: 6,
-    borderWidth: 1,
-    borderColor: '#ddd',
-  },
-  filterLabel: {
-    fontSize: 11,
-    color: '#666',
-    fontWeight: '600',
-    marginBottom: 2,
-  },
-  filterValue: {
-    fontSize: 13,
-    color: '#333',
-    fontWeight: '500',
-    marginBottom: 2,
-  },
-  studentCard: {
-    flexDirection: 'row',
-    backgroundColor: '#ffffff',
-    padding: 14,
-    borderRadius: 8,
-    marginBottom: 12,
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#eaeaea',
-    elevation: 1,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.1,
-    shadowRadius: 2,
-  },
-  nameText: {
-    fontSize: 16,
-    fontWeight: 'bold',
-    color: '#222',
-    marginBottom: 4,
-  },
-  subText: {
-    fontSize: 13,
-    color: '#666',
-    marginBottom: 2,
-  },
-  scoreAction: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  inputScore: {
-    width: 50,
-    height: 40,
-    borderWidth: 1,
-    borderColor: '#ccc',
-    borderRadius: 6,
-    textAlign: 'center',
-    fontSize: 16,
-    fontWeight: 'bold',
-    backgroundColor: '#fafafa',
-    marginRight: 8,
-  },
-  btnSave: {
-    backgroundColor: '#4CAF50',
-    justifyContent: 'center',
-    alignItems: 'center',
-    width: 40,
-    height: 40,
-    borderRadius: 6,
-  },
-  emptyText: {
-    textAlign: 'center',
-    marginTop: 40,
-    fontSize: 14,
-    color: '#888',
-  },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.5)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 20,
-  },
-  modalContent: {
-    backgroundColor: '#ffffff',
-    width: '100%',
-    maxHeight: '70%',
-    borderRadius: 12,
-    padding: 20,
-    elevation: 5,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.25,
-    shadowRadius: 4,
-  },
-  modalTitle: {
-    fontSize: 18,
-    fontWeight: 'bold',
-    color: '#333',
-    marginBottom: 15,
-    textAlign: 'center',
-  },
-  modalItem: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 12,
-    paddingHorizontal: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: '#f0f0f0',
-  },
-  modalItemSelected: {
-    backgroundColor: '#f1f8f5',
-    borderRadius: 6,
-  },
-  modalItemText: {
-    fontSize: 15,
-    color: '#444',
-  },
-  modalItemTextSelected: {
-    color: '#4CAF50',
-    fontWeight: 'bold',
-  },
-  modalCloseBtn: {
-    marginTop: 15,
-    backgroundColor: '#e0e0e0',
-    paddingVertical: 10,
-    borderRadius: 6,
-    alignItems: 'center',
-  },
-  modalCloseText: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: '#333',
-  },
-});

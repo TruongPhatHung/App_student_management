@@ -2,10 +2,10 @@ import { Ionicons } from "@expo/vector-icons";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as ImagePicker from 'expo-image-picker';
 import { useFocusEffect, useRouter } from "expo-router";
+import { confirmAction, goBackOr, notify } from '../../utils/confirm';
 import { useCallback, useEffect, useState } from 'react';
 import {
     ActivityIndicator,
-    Alert,
     Image,
     ScrollView,
     StyleSheet,
@@ -140,7 +140,7 @@ export default function ProfileScreen() {
             const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
 
             if (!permission.granted) {
-                Alert.alert('Thông báo', 'Cần cấp quyền truy cập thư viện ảnh');
+                await notify('Thông báo', 'Cần cấp quyền truy cập thư viện ảnh');
                 return;
             }
 
@@ -158,7 +158,7 @@ export default function ProfileScreen() {
             }
         } catch (error) {
             console.error('Pick image error:', error);
-            Alert.alert('Lỗi', 'Không thể chọn ảnh. Vui lòng thử lại.');
+            await notify('Lỗi', 'Không thể chọn ảnh. Vui lòng thử lại.');
         }
     };
 
@@ -230,10 +230,10 @@ export default function ProfileScreen() {
                 user.avatar = avatarUrl;
             }
 
-            Alert.alert('Thành công', 'Cập nhật ảnh đại diện thành công!');
+            await notify('Thành công', 'Cập nhật ảnh đại diện thành công!');
         } catch (error: any) {
             console.error('Upload error:', error);
-            Alert.alert(
+            await notify(
                 'Lỗi upload',
                 error.message || 'Không thể tải ảnh lên. Vui lòng thử lại.'
             );

@@ -2,7 +2,7 @@ import { StyleSheet } from 'react-native';
 
 export const ROW_HEIGHT = 46;      // chiều cao 1 tiết
 export const GUTTER_WIDTH = 42;    // cột số tiết bên trái
-export const DAY_WIDTH = 150;      // chiều rộng 1 cột ngày
+export const DAY_WIDTH = 195;      // chiều rộng 1 cột ngày
 
 export const styles = StyleSheet.create({
   safeContainer: {
@@ -302,4 +302,32 @@ export const styles = StyleSheet.create({
     fontWeight: '600',
     color: '#333',
   },
+
+  legendBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#fff',
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: '#e9ecef',
+    gap: 18,
+},
+legendItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+},
+legendDot: {
+    width: 12,
+    height: 12,
+    borderRadius: 3,
+    borderLeftWidth: 3,
+},
+legendText: {
+    fontSize: 11,
+    color: '#5b6b85',
+},
+
+  
 });

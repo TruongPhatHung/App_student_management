@@ -4,6 +4,10 @@ const { width } = Dimensions.get('window');
 
 export const styles = StyleSheet.create({
   // 1. Trạng thái Loading
+     safeContainer: {
+    flex: 1,
+    backgroundColor: '#214D8A',
+  },
   loadingContainer: {
     flex: 1,
     justifyContent: 'center',

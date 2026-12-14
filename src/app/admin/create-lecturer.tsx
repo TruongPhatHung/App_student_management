@@ -2,9 +2,8 @@
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router } from 'expo-router';
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
-    Alert,
     KeyboardAvoidingView,
     Platform,
     ScrollView,
@@ -15,6 +14,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { styles } from '../../a_styles/style_lecturer_management';
+import { notify } from '../../utils/confirm';
 
 import { API_URL } from '../../config/api';
 
@@ -76,7 +76,7 @@ export default function CreateLecturer() {
             setDepartments(depData.departments || depData.data || []);
         } catch (error) {
             console.error('❌ Error loading options:', error);
-            Alert.alert('Lỗi', 'Không tải được danh sách khoa và ngành');
+            await notify('Lỗi', 'Không tải được danh sách khoa và ngành');
         }
     };
 
@@ -92,22 +92,22 @@ export default function CreateLecturer() {
     const handleCreateLecturer = async () => {
         // Validate
         if (!formData.fullName || !formData.lecturerId || !formData.email || !formData.password) {
-            Alert.alert('Lỗi', 'Vui lòng điền đầy đủ thông tin bắt buộc');
+            await notify('Lỗi', 'Vui lòng điền đầy đủ thông tin bắt buộc');
             return;
         }
 
         if (!facultyId) {
-            Alert.alert('Lỗi', 'Vui lòng chọn khoa');
+            await notify('Lỗi', 'Vui lòng chọn khoa');
             return;
         }
 
         if (formData.password.length < 5) {
-            Alert.alert('Lỗi', 'Mật khẩu phải có ít nhất 5 ký tự');
+            await notify('Lỗi', 'Mật khẩu phải có ít nhất 5 ký tự');
             return;
         }
 
         if (!formData.email.includes('@')) {
-            Alert.alert('Lỗi', 'Email không hợp lệ');
+            await notify('Lỗi', 'Email không hợp lệ');
             return;
         }
 
@@ -133,17 +133,17 @@ export default function CreateLecturer() {
             console.log('✅ Tạo giảng viên:', data);
 
             if (data.success) {
-                Alert.alert(
+                await notify(
                     'Thành công',
-                    `Đã tạo tài khoản cho ${data.user.fullName}\n\nMã đăng nhập: ${data.user.lecturerId}\nEmail: ${data.user.email}`,
-                    [{ text: 'OK', onPress: () => router.back() }]
+                    `Đã tạo tài khoản cho ${data.user.fullName}\n\nMã đăng nhập: ${data.user.lecturerId}\nEmail: ${data.user.email}`
                 );
+                router.back();
             } else {
-                Alert.alert('Lỗi', data.message || 'Không thể tạo tài khoản giảng viên');
+                await notify('Lỗi', data.message || 'Không thể tạo tài khoản giảng viên');
             }
         } catch (error) {
             console.error('❌ Error creating lecturer:', error);
-            Alert.alert('Lỗi', 'Có lỗi xảy ra khi tạo tài khoản');
+            await notify('Lỗi', 'Có lỗi xảy ra khi tạo tài khoản');
         } finally {
             setSubmitting(false);
         }

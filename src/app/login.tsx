@@ -4,10 +4,12 @@ import { ThemedView } from '@/components/themed-view';
 import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
 import { useAuth, type UserRole } from '@/contexts/AuthContext';
 import { Ionicons } from '@expo/vector-icons';
+import Head from 'expo-router/head';
 import { router } from 'expo-router';
+import { confirmAction, goBackOr, notify } from '../utils/confirm';
 import { useState } from 'react';
 // Platform to run on the web
-import { Alert, Linking, Platform, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Linking, Platform, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 // ✅ Xóa dòng này: const paperTheme = usePaperTheme();
@@ -24,22 +26,22 @@ export default function LoginScreen() {
   const { login } = useAuth();
 
   const handleLogin = async () => {
-    // Kiểm tra checkbox trước khi đăng nhập
+    if (isLoading) return;
+
     if (!isTermsAccepted) {
-      Alert.alert('Thông báo', 'Vui lòng đồng ý với Điều khoản dịch vụ và Chính sách quyền riêng tư');
+      await notify('Thông báo', 'Vui lòng đồng ý với Điều khoản dịch vụ và Chính sách quyền riêng tư');
       return;
     }
 
-    if (!email || !password) {
-      Alert.alert('Lỗi', 'Vui lòng nhập email và mật khẩu');
+    if (!email.trim() || !password) {
+      await notify('Lỗi', 'Vui lòng nhập email và mật khẩu');
       return;
     }
 
     setIsLoading(true);
 
     try {
-      const loggedUser = await login(email.trim(), password);
-      const userRole = loggedUser.role;
+      const loggedUser = await login(email.trim().toLowerCase(), password);
 
       const ROUTES: Record<UserRole, string> = {
         admin: '/admin/dashboard',
@@ -47,31 +49,9 @@ export default function LoginScreen() {
         student: '/tabs/HomeScreen',
       };
 
-      const MESSAGES: Record<string, string> = {
-        admin: 'Đăng nhập với quyền Quản trị viên!',
-        lecturer: 'Đăng nhập với quyền Giảng viên!',
-        student: 'Đăng nhập thành công!',
-      };
-
-      const targetRoute = ROUTES[userRole] ?? '/tabs/HomeScreen';
-      const message = MESSAGES[userRole] ?? 'Đăng nhập thành công!';
-
-      if (Platform.OS === 'web') {
-        alert(message);
-        router.replace(targetRoute as any);
-      } else {
-        Alert.alert('Thành công', message, [
-          { text: 'OK', onPress: () => router.replace(targetRoute as any) },
-        ]);
-      }
+      router.replace((ROUTES[loggedUser.role] ?? '/tabs/HomeScreen') as any);
     } catch (error: any) {
-      console.error('Login error:', error);
-      if (Platform.OS === 'web') {
-        alert(error?.message || 'Không thể kết nối đến server. Vui lòng thử lại sau.');
-      } else {
-        Alert.alert('Lỗi', error?.message || 'Không thể kết nối đến server. Vui lòng thử lại sau.');
-      }
-    } finally {
+      await notify('Lỗi', error?.message || 'Không thể kết nối đến server. Vui lòng thử lại sau.');
       setIsLoading(false);
     }
   };
@@ -90,6 +70,9 @@ export default function LoginScreen() {
 
   return (
     <ThemedView style={styles.container}>
+       <Head>
+            <title>SLMS</title>
+        </Head>
       <SafeAreaView style={styles.safeArea}>
         <ThemedView style={styles.header}>
           <Ionicons

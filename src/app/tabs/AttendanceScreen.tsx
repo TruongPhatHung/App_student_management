@@ -1,368 +1,508 @@
-import { Ionicons } from "@expo/vector-icons";
-import { router } from "expo-router";
-import { useEffect, useState } from "react";
+// app/tabs/AttendanceScreen.tsx
+import { Ionicons } from '@expo/vector-icons';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Alert,
-  SafeAreaView,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from "react-native";
-import { useAuth } from "../../contexts/AuthContext";
-import { getAttendanceSessions, markAttendanceForStudent, type AttendanceSession } from "../../utils/attendanceStorage";
+    ActivityIndicator,
+    FlatList,
+    KeyboardAvoidingView,
+    Modal,
+    Platform,
+    RefreshControl,
+    ScrollView,
+    Text,
+    TextInput,
+    TouchableOpacity,
+    View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { CameraView, useCameraPermissions } from 'expo-camera';
+import AppHeader from '../../components/AppHeader';
+import { API_URL } from '../../config/api';
+import { useAuth } from '../../contexts/AuthContext';
+import { notify } from '../../utils/confirm';
+import { styles } from '../../a_styles/style_student_attendance';
 
-/**
- * Hiển thị màn hình điểm danh của sinh viên.
- *
- * Component tải danh sách các buổi điểm danh đang hoạt động,
- * đồng bộ dữ liệu định kỳ và cho phép sinh viên thực hiện điểm danh.
- *
- * @returns {JSX.Element}
- */
+// ===================== Kiểu dữ liệu =====================
 
-export default function AttendanceScreen() {
-  const { user } = useAuth();
-  // allSessions giữ toàn bộ list (active + closed) từ storage,
-  // UI chỉ hiển thị các session active.
-  const [allSessions, setAllSessions] = useState<AttendanceSession[]>([]);
-  const [markingSessionId, setMarkingSessionId] = useState<string | null>(null);
+interface AttendanceRow {
+    scheduleId: string;
+    courseCode?: string;
+    courseName?: string;
+    scheduleType: 'theory' | 'practice';
+    semester: string;
 
-  const activeSessions = allSessions.filter((s) => s.status === 'active');
+    totalSessions: number;
+    present: number;
+    late: number;
+    excused: number;
+    unexcused: number;
+    absentTotal: number;
 
-  useEffect(() => {
-    const loadSessions = async () => {
-      const sessions = await getAttendanceSessions();
-      console.log(`[AttendanceScreen] sessions loaded: total=${sessions.length}, active=${sessions.filter(s => s.status === 'active').length}`);
-      setAllSessions(sessions);
-    };
+    attendedCount: number;
+    attendanceRate: number;
+    absentRate: number;
 
-    loadSessions();
-    const interval = setInterval(loadSessions, 3000);
-    return () => clearInterval(interval);
-  }, []);
-
-  /**
-   * Thực hiện điểm danh cho sinh viên ở buổi học được chọn.
-   *
-   * @param {string} sessionId Mã buổi điểm danh.
-   * @returns {Promise<void>}
-   */
-  const handleMarkAttendance = async (sessionId: string) => {
-    if (!user) return;
-
-    setMarkingSessionId(sessionId);
-    try {
-      const merged = await markAttendanceForStudent(
-        {
-          studentId: user.studentId || user.id,
-          fullName: user.fullName || user.username,
-        },
-        sessionId
-      );
-      // Cập nhật toàn bộ list — UI sẽ tự re-render với presentStudents mới nhất
-      setAllSessions(merged || []);
-    } catch (error: any) {
-      // Server trả về lỗi "Buổi điểm danh đã đóng" → thông báo rõ cho sinh viên
-      Alert.alert('Không thể điểm danh', error?.message || 'Buổi điểm danh đã kết thúc hoặc có lỗi xảy ra.');
-      // Refresh lại để đồng bộ trạng thái mới nhất
-      const sessions = await getAttendanceSessions();
-      setAllSessions(sessions);
-    } finally {
-      setMarkingSessionId(null);
-    }
-  };
-
-/**
- * Kiểm tra sinh viên hiện tại đã điểm danh hay chưa.
- *
- * @param {AttendanceSession} session Thông tin buổi điểm danh.
- * @returns {boolean}
- */
-  const isMarked = (session: AttendanceSession) => {
-    const studentId = (user?.studentId || user?.id || '').toString().trim().toLowerCase();
-    const name = (user?.fullName || user?.username || '').toString().trim().toLowerCase();
-
-    return session.presentStudents.some((student) => {
-      const sid = (student.studentId || '').toString().trim().toLowerCase();
-      const sname = (student.fullName || '').toString().trim().toLowerCase();
-      if (studentId && sid && sid === studentId) return true;
-      if (name && sname && sname === name) return true;
-      return false;
-    });
-  };
-
-/**
- * Điều hướng người dùng quay về màn hình chức năng.
- *
- * @returns {void}
- */
-  const handleBack = () => {
-    if (router.canGoBack()) {
-      router.replace("/tabs/AllFeaturesScreen");
-    }
-  };
-
-  return (
-    <SafeAreaView style={styles.container}>
-      {/* Header */}
-      <View style={styles.header}>
-        <TouchableOpacity onPress={handleBack}>
-          <Ionicons name="arrow-back" size={24} color="#fff" />
-        </TouchableOpacity>
-
-        <Text style={styles.headerTitle}>Điểm danh</Text>
-
-        {/* Giữ cân đối vì bên trái có icon */}
-        <View style={{ width: 24 }} />
-      </View>
-
-      {/* Card */}
-      <View style={styles.card}>
-        {activeSessions.length > 0 ? (
-          activeSessions.map((session) => (
-            <View key={session.id} style={styles.sessionCard}>
-              <Text style={styles.subject}>{session.courseCode} - {session.courseName}</Text>
-              <View style={styles.line} />
-
-              <View style={styles.content}>
-                {/* Left */}
-                <View style={{ flex: 1 }}>
-                  <InfoRow label="Môn :" value={session.courseName} />
-                  <InfoRow label="Khoa :" value={session.department || '---'} />
-                  <Text style={styles.notYet}>
-                    {isMarked(session) ? 'Bạn đã điểm danh' : 'Chưa điểm danh'}
-                  </Text>
-
-                  <View style={styles.listBox}>
-                    <Text style={styles.listTitle}>Danh sách đã điểm danh</Text>
-                    {session.presentStudents.length > 0 ? session.presentStudents.map((student, index) => (
-                      <Text key={`${student.studentId}-${index}`} style={styles.listItem}>{index + 1}. {student.fullName}</Text>
-                    )) : (
-                      <Text style={styles.listEmpty}>Chưa có sinh viên nào điểm danh</Text>
-                    )}
-                  </View>
-                </View>
-
-                {/* Right */}
-                <View style={styles.right}>
-                  <View style={styles.avatar}>
-                    <Text style={styles.avatarText}>{(user?.fullName || user?.username || 'S').charAt(0).toUpperCase()}</Text>
-                  </View>
-
-                  <TouchableOpacity
-                    style={[styles.button, isMarked(session) && styles.buttonDisabled]}
-                    onPress={() => handleMarkAttendance(session.id)}
-                    disabled={isMarked(session) || markingSessionId === session.id}
-                  >
-                    <Text style={styles.buttonText}>{markingSessionId === session.id ? 'Đang lưu...' : isMarked(session) ? 'Đã điểm danh' : 'Điểm danh'}</Text>
-                  </TouchableOpacity>
-                </View>
-              </View>
-            </View>
-          ))
-        ) : (
-          <View style={styles.emptyState}>
-            <Text style={styles.subject}>Chưa có buổi điểm danh nào</Text>
-            <Text style={styles.emptyText}>Admin cần mở buổi điểm danh cho môn học trước khi sinh viên có thể thực hiện.</Text>
-          </View>
-        )}
-      </View>
-    </SafeAreaView>
-  );
+    threshold: number;
+    remainingAllowed: number;
+    shouldBan: boolean;
+    banned: boolean;
 }
 
-/**
- * Hiển thị một dòng thông tin gồm nhãn và giá trị.
- *
- * @param {Object} props Thuộc tính của component.
- * @param {string} props.label Nhãn hiển thị.
- * @param {string} props.value Giá trị hiển thị.
- * @returns {JSX.Element}
- */
+const TYPE_LABEL: Record<string, string> = {
+    theory: 'Lý thuyết',
+    practice: 'Thực hành',
+};
 
-const InfoRow = ({
-  label,
-  value,
-}: {
-  label: string;
-  value: string;
-}) => (
-  <View style={styles.infoRow}>
-    <Text style={styles.label}>{label}</Text>
-    <Text style={styles.value}>{value}</Text>
-  </View>
-);
+const percent = (n: number) => `${Math.round(n * 1000) / 10}%`;
 
+/** Đọc response một lần, parse an toàn kể cả khi server trả HTML lỗi */
+async function requestJSON(url: string, options: RequestInit = {}) {
+    const res = await fetch(url, options);
+    const raw = await res.text();
+    let body: any = null;
+    try {
+        body = raw ? JSON.parse(raw) : null;
+    } catch {
+        body = null;
+    }
+    if (!res.ok) {
+        const err: any = new Error(
+            body?.message ||
+            (res.status === 401 ? 'Phiên đăng nhập đã hết hạn' : `Máy chủ trả lỗi ${res.status}`)
+        );
+        err.status = res.status;
+        throw err;
+    }
+    return body;
+}
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: "#F3F5F9",
-  },
+// ===================== Màn hình =====================
 
- header: {
-      backgroundColor: '#214D8A',
-    padding: 16,
-    paddingTop: 40,
-    paddingBottom: 20,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-     
-  },
+export default function AttendanceScreen() {
+    const { token } = useAuth();
 
-  headerTitle: {
-    color: "#fff",
-    fontSize: 20,
-    fontWeight: "700",
-  },
+    const [tab, setTab] = useState<'checkin' | 'stats'>('checkin');
 
-  card: {
-    margin: 15,
-    backgroundColor: "#fff",
-    borderRadius: 12,
-    padding: 15,
-    elevation: 3,
-  },
+    // Nhập mã
+    const [code, setCode] = useState('');
+    const [submitting, setSubmitting] = useState(false);
+    const [result, setResult] = useState<{ ok: boolean; message: string } | null>(null);
 
-  sessionCard: {
-    marginBottom: 16,
-    borderWidth: 1,
-    borderColor: "#E5E7EB",
-    borderRadius: 10,
-    padding: 12,
-    backgroundColor: "#FAFAFA",
-  },
+    // Quét QR
+    const [scannerOpen, setScannerOpen] = useState(false);
+    const [scanned, setScanned] = useState(false);
+    const [permission, requestPermission] = useCameraPermissions();
 
-  subject: {
-    fontSize: 18,
-    fontWeight: "700",
-    color: "#333",
-  },
+    // Thống kê
+    const [rows, setRows] = useState<AttendanceRow[]>([]);
+    const [loading, setLoading] = useState(false);
+    const [refreshing, setRefreshing] = useState(false);
+    const [loadError, setLoadError] = useState('');
 
-  line: {
-    height: 1,
-    backgroundColor: "#E6E6E6",
-    marginVertical: 12,
-  },
+    const authHeaders = useMemo(
+        () => ({
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+        }),
+        [token]
+    );
 
-  content: {
-    flexDirection: "row",
-  },
+    // ---------- Gửi mã ----------
 
-  infoRow: {
-    flexDirection: "row",
-    marginBottom: 12,
-  },
+    const submitCode = useCallback(
+        async (rawCode: string, sessionId?: string) => {
+            if (submitting) return;
 
-  label: {
-    width: 70,
-    color: "#8B8B8B",
-    fontSize: 15,
-  },
+            const clean = rawCode.trim().toUpperCase();
+            if (clean.length < 4) {
+                setResult({ ok: false, message: 'Mã điểm danh chưa đủ ký tự' });
+                return;
+            }
 
-  value: {
-    fontWeight: "700",
-    fontSize: 15,
-    color: "#222",
-  },
+            setSubmitting(true);
+            setResult(null);
+            try {
+                const body = await requestJSON(`${API_URL}/attendance/check-in`, {
+                    method: 'POST',
+                    headers: authHeaders,
+                    body: JSON.stringify(sessionId ? { code: clean, sessionId } : { code: clean }),
+                });
 
-  notYet: {
-    marginTop: 18,
-    color: "#F28C28",
-    fontSize: 15,
-  },
+                setResult({ ok: true, message: body?.message || 'Điểm danh thành công' });
+                setCode('');
+                // Làm tươi thống kê để sinh viên thấy số thay đổi ngay
+                if (tab === 'stats') loadStats();
+            } catch (err: any) {
+                setResult({ ok: false, message: err.message });
+            } finally {
+                setSubmitting(false);
+            }
+        },
+        [submitting, authHeaders, tab]
+    );
 
-  listBox: {
-    marginTop: 14,
-    borderWidth: 1,
-    borderColor: "#E5E7EB",
-    borderRadius: 10,
-    padding: 10,
-    backgroundColor: "#F9FAFB",
-  },
+    // ---------- Quét QR ----------
 
-  listTitle: {
-    fontSize: 14,
-    fontWeight: "700",
-    color: "#111827",
-    marginBottom: 6,
-  },
+    const openScanner = async () => {
+        if (!permission?.granted) {
+            const res = await requestPermission();
+            if (!res.granted) {
+                await notify(
+                    'Chưa cấp quyền camera',
+                    'Bạn có thể nhập mã bằng tay thay cho quét QR.'
+                );
+                return;
+            }
+        }
+        setScanned(false);
+        setScannerOpen(true);
+    };
 
-  listItem: {
-    fontSize: 13,
-    color: "#374151",
-    marginBottom: 4,
-  },
+    const handleBarcode = ({ data }: { data: string }) => {
+        if (scanned) return;   // chặn quét nhiều lần trong một lần mở
+        setScanned(true);
+        setScannerOpen(false);
 
-  listEmpty: {
-    fontSize: 13,
-    color: "#6B7280",
-  },
+        // QR chứa JSON { s: sessionId, c: code }. Nếu không phải JSON
+        // thì coi cả chuỗi là mã, để vẫn dùng được với QR tự tạo.
+        try {
+            const parsed = JSON.parse(data);
+            if (parsed?.c) {
+                submitCode(parsed.c, parsed.s);
+                return;
+            }
+        } catch {
+            // không phải JSON — rơi xuống dưới
+        }
+        submitCode(data);
+    };
 
-  emptyState: {
-    alignItems: "center",
-    justifyContent: "center",
-    minHeight: 220,
-  },
+    // ---------- Thống kê ----------
 
-  emptyText: {
-    color: "#6B7280",
-    fontSize: 14,
-    textAlign: "center",
-    marginTop: 8,
-  },
+    const loadStats = useCallback(async () => {
+        if (!token) return;
+        setLoadError('');
+        try {
+            const body = await requestJSON(`${API_URL}/attendance/my-attendance`, {
+                headers: authHeaders,
+            });
+            setRows(body?.data || []);
+        } catch (err: any) {
+            setLoadError(err.message);
+        } finally {
+            setLoading(false);
+            setRefreshing(false);
+        }
+    }, [token, authHeaders]);
 
-  right: {
-    justifyContent: "space-between",
-    alignItems: "center",
-  },
+    useEffect(() => {
+        if (tab === 'stats') {
+            setLoading(true);
+            loadStats();
+        }
+    }, [tab, loadStats]);
 
-  avatar: {
-    width: 65,
-    height: 65,
-    borderRadius: 35,
-    backgroundColor: "#fff",
-    justifyContent: "center",
-    alignItems: "center",
-    elevation: 5,
-    marginBottom: 20,
-  },
+    // ---------- Render ----------
 
-  avatarText: {
-    fontSize: 40,
-    fontFamily: "serif",
-  },
+    const renderStatRow = ({ item }: { item: AttendanceRow }) => {
+        const danger = item.banned || item.shouldBan;
+        const warning = !danger && item.remainingAllowed <= 1;
 
-  button: {
-    backgroundColor: "#0B66D6",
-    borderRadius: 8,
-    paddingHorizontal: 18,
-    paddingVertical: 24,
-    marginLeft:10,
-  
-  },
+        return (
+            <View
+                style={[
+                    styles.statCard,
+                    danger && styles.statCardDanger,
+                    warning && styles.statCardWarning,
+                ]}
+            >
+                <View style={styles.statHeader}>
+                    <View style={{ flex: 1 }}>
+                        <Text style={styles.courseName} numberOfLines={2}>
+                            {item.courseName || 'Môn học'}
+                        </Text>
+                        <Text style={styles.courseMeta}>
+                            {item.courseCode || ''} · {TYPE_LABEL[item.scheduleType]}
+                        </Text>
+                    </View>
 
-  buttonDisabled: {
-    backgroundColor: "#9CA3AF",
-  },
+                    {item.banned ? (
+                        <View style={styles.bannedChip}>
+                            <Text style={styles.bannedChipText}>Cấm thi</Text>
+                        </View>
+                    ) : null}
+                </View>
 
-  buttonText: {
-    color: "#fff",
-    fontWeight: "600",
-    fontSize: 15,
-  },
+                {/* Thanh tỷ lệ */}
+                <View style={styles.barTrack}>
+                    <View
+                        style={[
+                            styles.barFill,
+                            { width: `${Math.round(item.attendanceRate * 100)}%` },
+                            danger && styles.barFillDanger,
+                        ]}
+                    />
+                </View>
+                <Text style={styles.rateText}>
+                    Tham dự {percent(item.attendanceRate)} ({item.attendedCount}/
+                    {item.totalSessions} buổi)
+                </Text>
 
- 
+                {/* Bốn con số */}
+                <View style={styles.numbersRow}>
+                    <View style={styles.numberBox}>
+                        <Text style={[styles.numberValue, { color: '#237804' }]}>
+                            {item.present}
+                        </Text>
+                        <Text style={styles.numberLabel}>Có mặt</Text>
+                    </View>
+                    <View style={styles.numberBox}>
+                        <Text style={[styles.numberValue, { color: '#ad6800' }]}>{item.late}</Text>
+                        <Text style={styles.numberLabel}>Đi trễ</Text>
+                    </View>
+                    <View style={styles.numberBox}>
+                        <Text style={[styles.numberValue, { color: '#0958d9' }]}>
+                            {item.excused}
+                        </Text>
+                        <Text style={styles.numberLabel}>Có phép</Text>
+                    </View>
+                    <View style={styles.numberBox}>
+                        <Text style={[styles.numberValue, { color: '#a8071a' }]}>
+                            {item.unexcused}
+                        </Text>
+                        <Text style={styles.numberLabel}>Không phép</Text>
+                    </View>
+                </View>
 
-  navItem: {
-    alignItems: "center",
-  },
+                {/* Dòng quyết định cấm thi */}
+                <View style={[styles.thresholdBox, danger && styles.thresholdBoxDanger]}>
+                    <Ionicons
+                        name={danger ? 'alert-circle' : warning ? 'warning-outline' : 'shield-checkmark-outline'}
+                        size={16}
+                        color={danger ? '#a8071a' : warning ? '#ad6800' : '#237804'}
+                    />
+                    <Text
+                        style={[
+                            styles.thresholdText,
+                            danger && styles.thresholdTextDanger,
+                            warning && styles.thresholdTextWarning,
+                        ]}
+                    >
+                        {item.banned
+                            ? 'Bạn đã bị cấm thi môn này'
+                            : item.shouldBan
+                                ? `Vắng không phép ${item.unexcused}/${item.threshold} — đang bị đề nghị cấm thi`
+                                : item.remainingAllowed <= 1
+                                    ? `Chỉ còn được vắng ${item.remainingAllowed} buổi không phép`
+                                    : `Còn được vắng ${item.remainingAllowed} buổi không phép`}
+                    </Text>
+                </View>
 
-  navText: {
-    marginTop: 4,
-    fontSize: 12,
-    color: "#9CA3AF",
-  },
-});
+                {item.excused > 0 && (
+                    <Text style={styles.excusedNote}>
+                        {item.excused} buổi vắng có phép không tính vào ngưỡng cấm thi
+                    </Text>
+                )}
+            </View>
+        );
+    };
+
+    return (
+        <SafeAreaView style={styles.safeContainer} edges={['top']}>
+            <AppHeader
+                title="Điểm danh"
+                backFallback="/tabs/HomeScreen"
+                actions={
+                    tab === 'stats'
+                        ? [
+                            {
+                                icon: 'refresh-outline',
+                                onPress: () => {
+                                    setRefreshing(true);
+                                    loadStats();
+                                },
+                            },
+                        ]
+                        : []
+                }
+            />
+
+            {/* Tab */}
+            <View style={styles.tabBar}>
+                <TouchableOpacity
+                    style={[styles.tab, tab === 'checkin' && styles.tabActive]}
+                    onPress={() => setTab('checkin')}
+                >
+                    <Text style={[styles.tabText, tab === 'checkin' && styles.tabTextActive]}>
+                        Điểm danh
+                    </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                    style={[styles.tab, tab === 'stats' && styles.tabActive]}
+                    onPress={() => setTab('stats')}
+                >
+                    <Text style={[styles.tabText, tab === 'stats' && styles.tabTextActive]}>
+                        Thống kê
+                    </Text>
+                </TouchableOpacity>
+            </View>
+
+            {/* ===== Tab nhập mã ===== */}
+            {tab === 'checkin' ? (
+                <KeyboardAvoidingView
+                    style={{ flex: 1 }}
+                    behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+                >
+                    <ScrollView
+                        style={styles.container}
+                        contentContainerStyle={styles.checkinContent}
+                        keyboardShouldPersistTaps="handled"
+                    >
+                        <Ionicons
+                            name="qr-code-outline"
+                            size={64}
+                            color="#214D8A"
+                            style={{ alignSelf: 'center', marginBottom: 8 }}
+                        />
+
+                        <Text style={styles.checkinTitle}>Nhập mã điểm danh</Text>
+                        <Text style={styles.checkinHint}>
+                            Mã gồm 6 ký tự hiện trên màn hình của giảng viên và đổi sau vài chục
+                            giây.
+                        </Text>
+
+                        <TextInput
+                            style={styles.codeInput}
+                            value={code}
+                            onChangeText={(v) => {
+                                setCode(v.toUpperCase());
+                                setResult(null);
+                            }}
+                            placeholder="A1B2C3"
+                            placeholderTextColor="#ccc"
+                            autoCapitalize="characters"
+                            autoCorrect={false}
+                            maxLength={8}
+                        />
+
+                        <TouchableOpacity
+                            style={[styles.submitButton, submitting && styles.buttonDisabled]}
+                            onPress={() => submitCode(code)}
+                            disabled={submitting || code.trim().length < 4}
+                        >
+                            {submitting ? (
+                                <ActivityIndicator color="#fff" />
+                            ) : (
+                                <Text style={styles.submitButtonText}>Điểm danh</Text>
+                            )}
+                        </TouchableOpacity>
+
+                        <View style={styles.dividerRow}>
+                            <View style={styles.dividerLine} />
+                            <Text style={styles.dividerText}>hoặc</Text>
+                            <View style={styles.dividerLine} />
+                        </View>
+
+                        <TouchableOpacity style={styles.scanButton} onPress={openScanner}>
+                            <Ionicons name="scan-outline" size={20} color="#214D8A" />
+                            <Text style={styles.scanButtonText}>Quét mã QR</Text>
+                        </TouchableOpacity>
+
+                        {result && (
+                            <View
+                                style={[
+                                    styles.resultBox,
+                                    result.ok ? styles.resultOk : styles.resultFail,
+                                ]}
+                            >
+                                <Ionicons
+                                    name={result.ok ? 'checkmark-circle' : 'close-circle'}
+                                    size={22}
+                                    color={result.ok ? '#237804' : '#a8071a'}
+                                />
+                                <Text
+                                    style={[
+                                        styles.resultText,
+                                        { color: result.ok ? '#237804' : '#a8071a' },
+                                    ]}
+                                >
+                                    {result.message}
+                                </Text>
+                            </View>
+                        )}
+                    </ScrollView>
+                </KeyboardAvoidingView>
+            ) : (
+                /* ===== Tab thống kê ===== */
+                loading ? (
+                    <View style={styles.centerBox}>
+                        <ActivityIndicator size="large" color="#214D8A" />
+                    </View>
+                ) : (
+                    <FlatList
+                        data={rows}
+                        keyExtractor={(item) => item.scheduleId}
+                        renderItem={renderStatRow}
+                        contentContainerStyle={styles.listContent}
+                        refreshControl={
+                            <RefreshControl
+                                refreshing={refreshing}
+                                onRefresh={() => {
+                                    setRefreshing(true);
+                                    loadStats();
+                                }}
+                            />
+                        }
+                        ListHeaderComponent={
+                            loadError ? (
+                                <TouchableOpacity style={styles.errorBanner} onPress={loadStats}>
+                                    <Ionicons name="warning-outline" size={16} color="#ad6800" />
+                                    <Text style={styles.errorBannerText}>{loadError}</Text>
+                                </TouchableOpacity>
+                            ) : null
+                        }
+                        ListEmptyComponent={
+                            <View style={styles.centerBox}>
+                                <Ionicons name="bar-chart-outline" size={52} color="#ccc" />
+                                <Text style={styles.emptyText}>Chưa có dữ liệu điểm danh</Text>
+                                <Text style={styles.emptySubText}>
+                                    Số liệu xuất hiện sau khi giảng viên chốt buổi học đầu tiên
+                                </Text>
+                            </View>
+                        }
+                    />
+                )
+            )}
+
+            {/* Modal quét QR */}
+            <Modal
+                visible={scannerOpen}
+                animationType="slide"
+                onRequestClose={() => setScannerOpen(false)}
+            >
+                <View style={styles.scannerContainer}>
+                    <CameraView
+                        style={{ flex: 1 }}
+                        facing="back"
+                        barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
+                        onBarcodeScanned={scanned ? undefined : handleBarcode}
+                    />
+
+                   <View style={[styles.scannerOverlay, { pointerEvents: 'none' }]}>
+                        <View style={styles.scannerFrame} />
+                        <Text style={styles.scannerHint}>
+                            Đưa mã QR của giảng viên vào khung
+                        </Text>
+                    </View>
+
+                    <TouchableOpacity
+                        style={styles.scannerClose}
+                        onPress={() => setScannerOpen(false)}
+                    >
+                        <Ionicons name="close" size={26} color="#fff" />
+                    </TouchableOpacity>
+                </View>
+            </Modal>
+        </SafeAreaView>
+    );
+}

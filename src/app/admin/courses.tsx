@@ -1,16 +1,17 @@
 // app/admin/courses.tsx
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Picker } from '@react-native-picker/picker';
 import { router } from 'expo-router';
-import AppHeader from '../../components/AppHeader';
 import { useCallback, useEffect, useState } from 'react';
-import { Alert, Modal, RefreshControl, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Modal, RefreshControl, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { ActivityIndicator, Chip } from 'react-native-paper';
-import { confirmAction, goBackOr, notify } from '../../utils/confirm';
 import { styles } from '../../a_styles/style_courses';
+import AppHeader from '../../components/AppHeader';
 import { API_URL } from '../../config/api';
 import { upsertAttendanceSession, type AttendanceSession } from '../../utils/attendanceStorage';
-import { Picker } from '@react-native-picker/picker';
+import { confirmAction, notify } from '../../utils/confirm';
 
 interface Course {
   _id: string;
@@ -116,7 +117,7 @@ export default function CoursesScreen() {
       if (deptsData.success) setDepartments(deptsData.departments || []);
     } catch (error) {
       console.error('Fetch error:', error);
-      Alert.alert('Lỗi', 'Không thể tải dữ liệu');
+      await notify('Lỗi', 'Không thể tải dữ liệu');
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -220,17 +221,17 @@ export default function CoursesScreen() {
     };
 
     await upsertAttendanceSession(session);
-    Alert.alert('Thành công', `Đã mở buổi điểm danh cho ${course.courseCode} - ${course.courseName}`);
+    await notify('Thành công', `Đã mở buổi điểm danh cho ${course.courseCode} - ${course.courseName}`);
   };
 
   // ============= COURSE CRUD =============
   const handleSaveCourse = async () => {
     if (!courseCode.trim() || !courseName.trim() || !credits.trim()) {
-      Alert.alert('Lỗi', 'Vui lòng nhập đầy đủ thông tin bắt buộc (Mã môn, Tên môn, Số tín chỉ)');
+      await notify('Lỗi', 'Vui lòng nhập đầy đủ thông tin bắt buộc (Mã môn, Tên môn, Số tín chỉ)');
       return;
     }
     if (isNaN(Number(credits)) || Number(credits) <= 0) {
-      Alert.alert('Lỗi', 'Số tín chỉ phải là số nguyên dương');
+      await notify('Lỗi', 'Số tín chỉ phải là số nguyên dương');
       return;
     }
 
@@ -263,16 +264,16 @@ export default function CoursesScreen() {
       console.log('[Course] Response:', data);
 
       if (data.success) {
-        Alert.alert('Thành công', editingCourse ? 'Cập nhật thành công' : 'Thêm thành công');
+        await notify('Thành công', editingCourse ? 'Cập nhật thành công' : 'Thêm thành công');
         setModalVisible(false);
         resetCourseForm();
         fetchData();
       } else {
-        Alert.alert('Lỗi', data.message || 'Không thể lưu môn học');
+        await notify('Lỗi', data.message || 'Không thể lưu môn học');
       }
     } catch (error) {
       console.error('[Course] Save error:', error);
-      Alert.alert('Lỗi', 'Không thể kết nối đến server');
+      await notify('Lỗi', 'Không thể kết nối đến server');
     }
   };
 
@@ -324,6 +325,7 @@ export default function CoursesScreen() {
   }
 
   return (
+      <SafeAreaView style={styles.safeContainer} edges={['top', 'right']}> 
     <View style={styles.container}>
       <AppHeader
         title="Quản lý Môn học"
@@ -653,5 +655,6 @@ export default function CoursesScreen() {
         </View>
       </Modal>
     </View>
+    </SafeAreaView>
   );
 }

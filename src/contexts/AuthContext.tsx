@@ -3,6 +3,8 @@ import { API_URL } from '@/config/api';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { createContext, useContext, useEffect, useState } from 'react';
 export type UserRole = 'student' | 'lecturer' | 'admin';
+import { AppState } from 'react-native';
+import { router } from 'expo-router';
 
 
 // Cập nhật interface User với đầy đủ các trường từ CSDL
@@ -100,6 +102,20 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
+ 
+
+/** Đọc thời điểm hết hạn (ms) từ token JWT. null nếu không đọc được. */
+const tokenExpiry = (token: string | null): number | null => {
+  try {
+    const part = token?.split('.')[1];
+    if (!part) return null;
+    const json = JSON.parse(atob(part.replace(/-/g, '+').replace(/_/g, '/')));
+    return typeof json.exp === 'number' ? json.exp * 1000 : null;
+  } catch {
+    return null;
+  }
+};
+
 /**
  * Cung cấp thông tin xác thực và trạng thái đăng nhập
  * cho toàn bộ ứng dụng.
@@ -183,6 +199,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const savedUser = await AsyncStorage.getItem('user');
         const savedToken = await AsyncStorage.getItem('token');
 
+                const exp = tokenExpiry(savedToken);
+        if (savedToken && exp && exp <= Date.now()) {
+          // Token cũ đã hết hạn — xoá đi, để người dùng đăng nhập lại
+          await AsyncStorage.multiRemove(['token', 'user']);
+          return;
+        }
+
         if (savedToken) {
           setToken(savedToken);
         }
@@ -218,6 +241,38 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     loadUser();
   }, []);
+
+    useEffect(() => {
+    if (!token) return;
+
+    const expireNow = async () => {
+      setUser(null);
+      setToken(null);
+      await AsyncStorage.multiRemove(['token', 'user']);
+      router.replace('/login');
+    };
+
+    const exp = tokenExpiry(token);
+    if (!exp) return;
+    if (exp <= Date.now()) {
+      expireNow();
+      return;
+    }
+
+    // setTimeout tối đa ~24,8 ngày; token dài hơn thì để AppState lo
+    const timer = setTimeout(expireNow, Math.min(exp - Date.now(), 2_000_000_000));
+
+    // Điện thoại để app chạy nền qua đêm thì setTimeout không chạy đúng
+    // giờ — mở app lên là kiểm tra lại
+    const sub = AppState.addEventListener('change', (s) => {
+      if (s === 'active' && exp <= Date.now()) expireNow();
+    });
+
+    return () => {
+      clearTimeout(timer);
+      sub.remove();
+    };
+  }, [token]);
 
   /**
  * Đăng nhập vào hệ thống.

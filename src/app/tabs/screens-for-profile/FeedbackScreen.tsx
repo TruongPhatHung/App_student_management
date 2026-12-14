@@ -1,9 +1,11 @@
 // screens/FeedbackScreen.tsx
 import { Ionicons } from '@expo/vector-icons';
-import { useState, useEffect } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { router } from 'expo-router';
+import { confirmAction, goBackOr, notify } from '../../../utils/confirm';
+import { useEffect, useState } from 'react';
 import {
     ActivityIndicator,
-    Alert,
     SafeAreaView,
     ScrollView,
     StyleSheet,
@@ -12,8 +14,6 @@ import {
     TouchableOpacity,
     View
 } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { router } from 'expo-router';
 import { API_URL } from '../../../config/api';
 import { useAuth } from '../../../contexts/AuthContext';
 
@@ -31,12 +31,8 @@ export default function FeedbackScreen() {
 
     // Lấy thông tin người dùng khi component mount
     useEffect(() => {
-        // Nếu auth đang loading, chờ
-        if (authLoading) {
-            return;
-        }
+        if (authLoading) return;
 
-        // Nếu đã có user từ context, sử dụng luôn
         if (user) {
             setStudentInfo({
                 fullName: user.fullName || user.name || '',
@@ -48,20 +44,22 @@ export default function FeedbackScreen() {
             return;
         }
 
-        // Nếu không có user nhưng có token, gọi API
         if (token) {
             loadUserInfoFromAPI();
-        } else {
-            // Không có token, chuyển về login
-            Alert.alert('Lỗi', 'Vui lòng đăng nhập lại để tiếp tục.');
-            router.replace('/login');
+            return;
         }
+
+        // Không có token: báo rồi đưa về đăng nhập
+        (async () => {
+            await notify('Chưa đăng nhập', 'Đăng nhập lại để tiếp tục.');
+            router.replace('/login');
+        })();
     }, [authLoading, user, token]);
 
     const loadUserInfoFromAPI = async () => {
         try {
             setIsLoadingUserInfo(true);
-            
+
             const response = await fetch(`${API_URL}/profile`, {
                 method: 'GET',
                 headers: {
@@ -99,33 +97,21 @@ export default function FeedbackScreen() {
     };
 
     const handleSubmit = async () => {
+        if (isSubmitting) return;
+
         if (!feedback.trim()) {
-            Alert.alert("Thông báo", "Vui lòng nhập nội dung góp ý trước khi gửi!");
-            return;
+            return await notify('Chưa có nội dung', 'Nhập nội dung góp ý trước khi gửi.');
         }
 
-        // Kiểm tra thông tin người gửi
         if (!studentInfo.fullName || !studentInfo.studentId) {
-            Alert.alert(
-                "Thông báo",
-                "Không tìm thấy thông tin sinh viên. Vui lòng đăng nhập lại.",
-                [{ text: 'OK', onPress: () => router.replace('/login') }]
-            );
+            await notify('Chưa đăng nhập', 'Không tìm thấy thông tin sinh viên. Đăng nhập lại để tiếp tục.');
+            router.replace('/login');
             return;
         }
 
         setIsSubmitting(true);
         try {
             const authToken = token || await AsyncStorage.getItem('token');
-            
-            const feedbackData = {
-                content: feedback.trim(),
-                studentName: studentInfo.fullName,
-                studentId: studentInfo.studentId,
-                email: studentInfo.email,
-                phone: studentInfo.phone,
-                timestamp: new Date().toISOString()
-            };
 
             const response = await fetch(`${API_URL}/feedback`, {
                 method: 'POST',
@@ -133,30 +119,36 @@ export default function FeedbackScreen() {
                     'Authorization': `Bearer ${authToken}`,
                     'Content-Type': 'application/json'
                 },
-                body: JSON.stringify(feedbackData)
+                body: JSON.stringify({
+                    content: feedback.trim(),
+                    studentName: studentInfo.fullName,
+                    studentId: studentInfo.studentId,
+                    email: studentInfo.email,
+                    phone: studentInfo.phone,
+                })
             });
 
-            if (response.ok) {
-                Alert.alert(
-                    "Cảm ơn bạn!",
-                    `Đã ghi nhận góp ý của bạn.\n\nSinh viên: ${studentInfo.fullName}\nMSSV: ${studentInfo.studentId}`,
-                    [
-                        { 
-                            text: 'OK', 
-                            onPress: () => {
-                                setFeedback('');
-                                router.back();
-                            } 
-                        }
-                    ]
-                );
+            if (response.status === 401 || response.status === 403) {
+                await notify('Phiên đăng nhập hết hạn', 'Đăng nhập lại để tiếp tục.');
+                router.replace('/login');
+                return;
+            }
+
+            const text = await response.text();
+            let data: any = null;
+            try { data = JSON.parse(text); } catch { /* server không trả JSON */ }
+
+            if (response.ok && data?.success !== false) {
+                setFeedback('');
+                await notify('Đã gửi góp ý', 'Cảm ơn bạn. Góp ý đã được ghi nhận.');
+                goBackOr('/student/dashboard');
             } else {
-                const errorData = await response.json();
-                Alert.alert("Lỗi", errorData.message || "Không thể gửi góp ý. Vui lòng thử lại.");
+                if (!data) console.error('🔴 API /feedback không trả JSON:', text.substring(0, 300));
+                await notify('Không gửi được', data?.message || `Máy chủ trả về mã ${response.status}. Thử lại sau.`);
             }
         } catch (error) {
             console.error('Lỗi gửi feedback:', error);
-            Alert.alert("Lỗi", "Không thể kết nối đến máy chủ. Vui lòng thử lại sau.");
+            await notify('Lỗi kết nối', 'Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại.');
         } finally {
             setIsSubmitting(false);
         }
@@ -180,7 +172,7 @@ export default function FeedbackScreen() {
         <SafeAreaView style={styles.container}>
             <View style={styles.header}>
                 <TouchableOpacity onPress={handleBack} style={styles.backButton}>
-                    <Ionicons name='arrow-back' size={24} color="#0c0707" />
+                    <Ionicons name='arrow-back' size={24} color="#ffff" />
                 </TouchableOpacity>
                 <Text style={styles.headerTitle}>Góp ý ứng dụng</Text>
                 <View style={{ width: 24 }} />
@@ -190,24 +182,24 @@ export default function FeedbackScreen() {
                 <View style={styles.formContainer}>
                     <View style={styles.infoSection}>
                         <Text style={styles.infoTitle}>👤 Thông tin người gửi</Text>
-                        
+
                         <View style={styles.infoRow}>
                             <Text style={styles.infoLabel}>Họ và tên:</Text>
                             <Text style={styles.infoValue}>{studentInfo.fullName || 'Chưa cập nhật'}</Text>
                         </View>
-                        
+
                         <View style={styles.infoRow}>
                             <Text style={styles.infoLabel}>MSSV:</Text>
                             <Text style={styles.infoValue}>{studentInfo.studentId || 'Chưa cập nhật'}</Text>
                         </View>
-                        
+
                         {studentInfo.email && (
                             <View style={styles.infoRow}>
                                 <Text style={styles.infoLabel}>Email:</Text>
                                 <Text style={styles.infoValue}>{studentInfo.email}</Text>
                             </View>
                         )}
-                        
+
                         {studentInfo.phone && (
                             <View style={styles.infoRow}>
                                 <Text style={styles.infoLabel}>SĐT:</Text>
@@ -269,24 +261,28 @@ const styles = StyleSheet.create({
         fontSize: 16,
         color: '#666',
     },
-   header: {
-      backgroundColor: '#214D8A',
-    padding: 16,
-    paddingTop: 40,
-    paddingBottom: 20,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-     
-  },
+    header: {
+        backgroundColor: '#214D8A',
+        padding: 16,
+        paddingTop: 20,
+        paddingBottom: 20,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+
+    },
     backButton: {
         padding: 4,
+         color: '#ffffff',
     },
     headerTitle: {
-        fontSize: 18,
-        fontWeight: 'bold',
-        color: '#0c0707',
-    },
+    color: '#ffffff',
+    fontSize: 19,
+    fontWeight: '700',
+        flex: 1,
+    textAlign:'center',
+  },
+
     formContainer: {
         backgroundColor: '#fff',
         margin: 16,

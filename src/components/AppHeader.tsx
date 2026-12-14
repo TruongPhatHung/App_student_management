@@ -98,21 +98,23 @@ const styles = StyleSheet.create({
         alignItems: 'center',
     },
     backButton: {
-        marginRight: 12,
+        marginRight: -12,
     },
     titleWrap: {
         flex: 1,
     },
     title: {
-        fontSize: 16,
+        fontSize: 18,
         fontWeight: 'bold',
         color: '#ffffff',
+        textAlign:'center'   
     },
     subtitle: {
         fontSize: 12,
         color: '#ffffff',
         opacity: 0.85,
         marginTop: 2,
+         textAlign:'center'  
     },
     actions: {
         flexDirection: 'row',

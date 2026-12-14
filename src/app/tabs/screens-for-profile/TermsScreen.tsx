@@ -1,21 +1,19 @@
 // src/app/tabs/screens-for-profile/TermsScreen.tsx
-import React, { useRef, useState } from 'react';
+import { Ionicons } from '@expo/vector-icons';
+import * as FileSystem from 'expo-file-system/legacy';
+import { router, useNavigation } from 'expo-router';
+import { confirmAction, goBackOr, notify } from '../../../utils/confirm';
+import * as Sharing from 'expo-sharing';
+import { useRef, useState } from 'react';
 import {
-  View,
-  StyleSheet,
-  TouchableOpacity,
-  Text,
-  ActivityIndicator,
-  Alert,
-  Platform,
-  Linking,
+    ActivityIndicator,
+    Linking,
+    StyleSheet,
+    Text,
+    TouchableOpacity,
+    View
 } from 'react-native';
 import { WebView } from 'react-native-webview';
-import { useNavigation } from 'expo-router';
-import { router } from 'expo-router';
-import * as FileSystem from 'expo-file-system';
-import * as Sharing from 'expo-sharing';
-import { Ionicons } from '@expo/vector-icons';
 
 export default function TermsScreen() {
   const navigation = useNavigation();
@@ -45,87 +43,72 @@ export default function TermsScreen() {
 
   // Hàm tải PDF
   const downloadPDF = async () => {
-    if (isDownloading) return;
-    
-    try {
-      setIsDownloading(true);
-      
-      const docDir = getStorageDirectory();
-      if (!docDir) {
-        Alert.alert('Lỗi', 'Không thể truy cập bộ nhớ thiết bị.');
-        setIsDownloading(false);
-        return;
-      }
+  if (isDownloading) return;
 
-      // LƯU Ý: Thay URL này bằng URL file PDF thực tế
-      const pdfUrl = 'https://www.termsfeed.com/live/703686ef-7824-4053-a74d-dd241c8b3907.pdf';
-      
-      const timestamp = new Date().getTime();
-      const fileName = `Terms_OneUni_${timestamp}.pdf`;
-      const fileUri = `${docDir}${fileName}`;
-
-      console.log('📥 Đang tải xuống:', fileUri);
-
-      // Kiểm tra file đã tồn tại
-      const fileInfo = await FileSystem.getInfoAsync(fileUri);
-      if (fileInfo.exists) {
-        Alert.alert(
-          'File đã tồn tại',
-          'Bạn có muốn tải lại file không?',
-          [
-            { text: 'Hủy', style: 'cancel', onPress: () => setIsDownloading(false) },
-            { text: 'Tải lại', onPress: () => startDownload(pdfUrl, fileUri) }
-          ]
-        );
-        return;
-      }
-
-      await startDownload(pdfUrl, fileUri);
-    } catch (error) {
-      console.error('❌ Lỗi khi tải PDF:', error);
-      Alert.alert('Lỗi', 'Không thể tải PDF. Vui lòng thử lại sau.');
-      setIsDownloading(false);
+  setIsDownloading(true);
+  try {
+    const docDir = getStorageDirectory();
+    if (!docDir) {
+      return await notify('Không truy cập được bộ nhớ', 'Thiết bị không cho phép lưu file.');
     }
-  };
+
+    const pdfUrl = 'https://www.termsfeed.com/live/703686ef-7824-4053-a74d-dd241c8b3907.pdf';
+    const fileUri = `${docDir}Terms_OneUni_${Date.now()}.pdf`;
+
+    await startDownload(pdfUrl, fileUri);
+  } catch (error) {
+    console.error('❌ Lỗi khi tải PDF:', error);
+    await notify('Không tải được', 'Kiểm tra kết nối mạng rồi thử lại.');
+  } finally {
+    setIsDownloading(false);
+  }
+};
 
   // Bắt đầu quá trình tải xuống
   const startDownload = async (url: string, fileUri: string) => {
-    try {
-      setDownloadProgress(0);
-      
-      const downloadResumable = FileSystem.createDownloadResumable(
-        url,
-        fileUri,
-        {},
-        (downloadProgress) => {
-          const progress = downloadProgress.totalBytesWritten / downloadProgress.totalBytesExpectedToWrite;
-          setDownloadProgress(progress);
-        }
-      );
+  try {
+    setDownloadProgress(0);
 
-      const result = await downloadResumable.downloadAsync();
-      
-      if (result) {
-        setDownloadProgress(1);
-        setIsDownloading(false);
-        
-        Alert.alert(
-          '✅ Tải xuống thành công',
-          'File PDF đã được tải về. Bạn có muốn mở file?',
-          [
-            { text: 'Đóng', style: 'cancel' },
-            { text: '📄 Mở file', onPress: () => sharePDF(result.uri) }
-          ]
-        );
+    const downloadResumable = FileSystem.createDownloadResumable(
+      url,
+      fileUri,
+      {},
+      (p) => {
+        if (p.totalBytesExpectedToWrite > 0) {
+          setDownloadProgress(p.totalBytesWritten / p.totalBytesExpectedToWrite);
+        }
       }
-    } catch (error) {
-      console.error('❌ Lỗi khi tải xuống:', error);
-      Alert.alert('Lỗi', 'Không thể tải xuống file. Vui lòng thử lại.');
-      setIsDownloading(false);
-    } finally {
-      setDownloadProgress(0);
+    );
+
+    const result = await downloadResumable.downloadAsync();
+
+    if (!result) {
+      return await notify('Tải bị hủy', 'Quá trình tải chưa hoàn tất.');
     }
-  };
+
+    if (result.status !== 200) {
+      await FileSystem.deleteAsync(result.uri, { idempotent: true });
+      return await notify('Không tải được', `Máy chủ trả về mã ${result.status}. File có thể đã bị gỡ.`);
+    }
+
+    setDownloadProgress(1);
+
+    const ok = await confirmAction(
+      'Đã tải xong',
+      'File PDF đã lưu về máy. Mở file ngay?',
+      'Mở file',
+      'Đóng'
+    );
+
+    if (ok) await sharePDF(result.uri);
+  } catch (error) {
+    console.error('❌ Lỗi khi tải xuống:', error);
+    await notify('Không tải được', 'Kiểm tra kết nối mạng rồi thử lại.');
+  } finally {
+    setDownloadProgress(0);
+    setIsDownloading(false);
+  }
+};
 
   // Chia sẻ/ Mở file PDF
   const sharePDF = async (fileUri: string) => {
@@ -143,7 +126,7 @@ export default function TermsScreen() {
       }
     } catch (error) {
       console.error('❌ Lỗi khi mở file:', error);
-      Alert.alert('Lỗi', 'Không thể mở file PDF.');
+      await notify('Lỗi', 'Không thể mở file PDF.');
     }
   };
  const handleBack = () => {

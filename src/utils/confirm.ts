@@ -26,16 +26,21 @@ export function confirmAction(
     }
 
     return new Promise((resolve) => {
-        Alert.alert(title, message, [
-            { text: cancelText, style: 'cancel', onPress: () => resolve(false) },
-            { text: confirmText, style: 'destructive', onPress: () => resolve(true) },
-        ]);
+        Alert.alert(
+            title,
+            message,
+            [
+                { text: cancelText, style: 'cancel', onPress: () => resolve(false) },
+                { text: confirmText, style: 'destructive', onPress: () => resolve(true) },
+            ],
+            // Bấm ra ngoài / nút back Android = hủy, không để Promise treo mãi
+            { cancelable: true, onDismiss: () => resolve(false) }
+        );
     });
 }
 
 /**
  * Thông báo 1 nút. Chờ người dùng bấm OK rồi mới chạy tiếp.
- * Dùng thay cho Alert.alert có onPress — vì callback đó không chạy trên web.
  *
  *   await notify('Thành công', 'Đã tạo tài khoản');
  *   goBackOr('/admin/lecturer-management');
@@ -47,7 +52,12 @@ export function notify(title: string, message = ''): Promise<void> {
     }
 
     return new Promise((resolve) => {
-        Alert.alert(title, message, [{ text: 'OK', onPress: () => resolve() }]);
+        Alert.alert(
+            title,
+            message,
+            [{ text: 'OK', onPress: () => resolve() }],
+            { cancelable: true, onDismiss: () => resolve() }
+        );
     });
 }
 

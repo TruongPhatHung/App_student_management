@@ -4,40 +4,15 @@ const { width } = Dimensions.get('window');
 
 export const styles = StyleSheet.create({
   // Main Container & Header
+     safeContainer: {
+    flex: 1,
+    backgroundColor: '#214D8A',
+  },
   container: {
     flex: 1,
     backgroundColor: '#f5f7fa',
   },
- header: {
-      backgroundColor: '#214D8A',
-    padding: 16,
-    paddingTop: 40,
-    paddingBottom: 20,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-     
-  },
-  headerTitle: {
-    fontSize: 20,
-    fontWeight: 'bold',
-    color: '#ffffff',
-        flex: 1,
-    textAlign:'center'
-  },
-  addButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#1890ff',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 6,
-  },
-  addButtonText: {
-    color: '#fff',
-    fontWeight: '600',
-    marginLeft: 4,
-  },
+
 
   // Loading & Empty State
   loadingContainer: {
@@ -458,6 +433,15 @@ export const styles = StyleSheet.create({
   },
   submitButtonText: {
     color: '#fff',
+  },
+    submitButtonSolo: {
+    flex: 0,
+    marginLeft: 0,
+    minHeight: 48,
+  },
+    inputTouchable: {
+    minHeight: 44,
+    justifyContent: 'center',
   },
 });
 

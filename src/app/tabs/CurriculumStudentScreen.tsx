@@ -1,382 +1,409 @@
-// mng_frameworkstudent.jsx
-import { Ionicons } from "@expo/vector-icons";
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { router } from 'expo-router';
-import { useEffect, useState } from "react";
+// app/tabs/CurriculumStudentScreen.tsx — Chương trình học của sinh viên
+//
+// Gọi /curriculum/my-progress: máy chủ lấy khung của ĐÚNG ngành sinh viên
+// rồi đối chiếu với bảng điểm của chính họ. Bản cũ gọi /curriculum trần và
+// đọc cờ `status` dùng chung cả trường, nên mọi sinh viên đều thấy tiến độ
+// giống hệt nhau.
+
+import { Ionicons } from '@expo/vector-icons';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   RefreshControl,
   ScrollView,
-  StyleSheet,
   Text,
   TouchableOpacity,
   View,
-} from "react-native";
-import { API_URL } from "../../config/api";
-import { useAuth } from "../../contexts/AuthContext";
+} from 'react-native';
+import { styles } from '../../a_styles/style_curriculum_student';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import AppHeader from '../../components/AppHeader';
+import { API_URL } from '../../config/api';
+import { useAuth } from '../../contexts/AuthContext';
 
-// Interface khớp với dữ liệu thực tế từ API /curriculum
-interface CurriculumItem {
+// ===================== Kiểu dữ liệu =====================
+
+type CourseStatus = 'completed' | 'in_progress' | 'failed' | 'not_started';
+
+interface ProgressItem {
   _id: string;
-  courseId: any;
   courseCode: string;
   courseName: string;
   credits: number;
   semester: string;
   academicYear: string;
-  status: 'completed' | 'incomplete' | 'in_progress';
   programName?: string;
+  notes?: string;
+  status: CourseStatus;
+  score10: number | null;
+  gradeSemester: string | null;
 }
 
-const CurriculumStudentScreen = () => {
-  const { user } = useAuth();
-  const [frameworks, setFrameworks] = useState<CurriculumItem[]>([]);
+interface Summary {
+  totalCourses: number;
+  totalCredits: number;
+  earnedCredits: number;
+  inProgressCredits: number;
+  remainingCredits: number;
+  completionRate: number;
+}
+
+// ===================== Cấu hình hiển thị =====================
+
+const STATUS_UI: Record<CourseStatus, { label: string; color: string; bg: string; icon: any }> = {
+  completed: {
+    label: 'Đã qua',
+    color: '#237804',
+    bg: '#f6ffed',
+    icon: 'checkmark-circle',
+  },
+  in_progress: {
+    label: 'Đang học',
+    color: '#d46b08',
+    bg: '#fff7e6',
+    icon: 'time',
+  },
+  failed: {
+    label: 'Chưa đạt',
+    color: '#a8071a',
+    bg: '#fff1f0',
+    icon: 'close-circle',
+  },
+  not_started: {
+    label: 'Chưa học',
+    color: '#8a94a6',
+    bg: '#f2f4f8',
+    icon: 'ellipse-outline',
+  },
+};
+
+/** Hiện điểm kiểu Việt Nam: 8,5 thay vì 8.5 */
+const formatVN = (v: number | null): string =>
+  v === null || Number.isNaN(v) ? '—' : v.toFixed(1).replace('.', ',');
+
+const EMPTY_SUMMARY: Summary = {
+  totalCourses: 0,
+  totalCredits: 0,
+  earnedCredits: 0,
+  inProgressCredits: 0,
+  remainingCredits: 0,
+  completionRate: 0,
+};
+
+// ===================== Màn hình =====================
+
+export default function CurriculumStudentScreen() {
+  const { token } = useAuth();
+
+  const [items, setItems] = useState<ProgressItem[]>([]);
+  const [summary, setSummary] = useState<Summary>(EMPTY_SUMMARY);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState('');
 
-  // SỬA ĐỔI: Dùng mảng để lưu danh sách các học kỳ đang mở
-  const [expandedSemesters, setExpandedSemesters] = useState<string[]>([]);
+  // Mở được nhiều học kỳ cùng lúc
+  const [expanded, setExpanded] = useState<string[]>([]);
 
-  useEffect(() => {
-    fetchCurriculum();
-  }, []);
-
-  const fetchCurriculum = async () => {
+  const load = useCallback(async () => {
+    if (!token) return;
     try {
-      const token = await AsyncStorage.getItem('token');
-      const response = await fetch(`${API_URL}/curriculum`, {
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {})
-        }
+      const res = await fetch(`${API_URL}/curriculum/my-progress`, {
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
       });
-      const data = await response.json();
+      const data = await res.json();
 
-      if (data.success && Array.isArray(data.data)) {
-        setFrameworks(data.data);
-      } else if (Array.isArray(data)) {
-        setFrameworks(data);
+      if (data.success) {
+        setItems(Array.isArray(data.data) ? data.data : []);
+        setSummary(data.summary || EMPTY_SUMMARY);
+        setError('');
       } else {
-        setFrameworks([]);
+        setError(data.message || 'Không tải được chương trình học');
       }
-    } catch (error) {
-      console.error("Error fetching curriculum:", error);
-      Alert.alert("Lỗi", "Không thể tải chương trình khung. Hãy kiểm tra kết nối.");
-      setFrameworks([]);
+    } catch (e) {
+      setError('Không kết nối được máy chủ');
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  };
+  }, [token]);
 
-  const onRefresh = () => {
-    setRefreshing(true);
-    fetchCurriculum();
-  };
+  useEffect(() => {
+    load();
+  }, [load]);
 
-  const handleBack = () => {
-    if (router.canGoBack()) {
-      router.replace('/tabs/AllFeaturesScreen');
+  // ---------- Gom theo học kỳ ----------
+
+  const groups = useMemo(() => {
+    const map = new Map<string, ProgressItem[]>();
+    for (const it of items) {
+      const key = `${it.academicYear || '?'} · ${it.semester || '?'}`;
+      if (!map.has(key)) map.set(key, []);
+      map.get(key)!.push(it);
     }
-  };
+    return [...map.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+  }, [items]);
 
-  // Hàm xử lý việc đóng/mở học kỳ (hỗ trợ mở nhiều cái cùng lúc)
-  const toggleSemester = (semesterName: string) => {
-    setExpandedSemesters(prev =>
-      prev.includes(semesterName)
-        ? prev.filter(s => s !== semesterName) // Nếu đang mở thì đóng
-        : [...prev, semesterName]              // Nếu đang đóng thì thêm vào danh sách mở
+  // Mở sẵn học kỳ đang học dở — sinh viên vào là thấy ngay môn của mình
+  useEffect(() => {
+    if (expanded.length > 0 || groups.length === 0) return;
+    const current = groups.find(([, list]) => list.some((i) => i.status === 'in_progress'));
+    setExpanded([current ? current[0] : groups[0][0]]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [groups]);
+
+  const toggle = (key: string) =>
+    setExpanded((prev) =>
+      prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]
     );
-  };
 
-  // Mảng an toàn chống crash
-  const safeFrameworks = Array.isArray(frameworks) ? frameworks : [];
+  const expandAll = () =>
+    setExpanded(expanded.length === groups.length ? [] : groups.map(([k]) => k));
 
-  // ================= TÍNH TOÁN THỐNG KÊ =================
-  const getTotalSubjects = (): number => safeFrameworks.length;
-
-  const getTotalCredits = (): number => {
-    return safeFrameworks.reduce((total, item) => total + (item.credits || 0), 0);
-  };
-
-  const getCompletedCredits = (): number => {
-    return safeFrameworks.reduce((total, item) => {
-      if (item.status === 'completed') {
-        return total + (item.credits || 0);
-      }
-      return total;
-    }, 0);
-  };
-
-  // ================= XỬ LÝ NHÓM DỮ LIỆU THEO HỌC KỲ =================
-  const groupedSemesters = safeFrameworks.reduce((acc, item) => {
-    const sem = item.semester || 'Chưa xếp loại';
-    if (!acc[sem]) acc[sem] = [];
-    acc[sem].push(item);
-    return acc;
-  }, {} as Record<string, CurriculumItem[]>);
-
-  // Sắp xếp các học kỳ theo thứ tự (HK1, HK2, ...)
-  const sortedSemesters = Object.keys(groupedSemesters).sort((a, b) => a.localeCompare(b));
-
-  // Cấu hình UI cho các trạng thái
-  const getStatusConfig = (status: string) => {
-    switch (status) {
-      case 'completed': return { label: '✓ Hoàn thành', bg: '#e8f5e9', text: '#4CAF50' };
-      case 'in_progress': return { label: '🔄 Đang học', bg: '#fff8e1', text: '#FFC107' };
-      default: return { label: 'Chưa hoàn thành', bg: '#ffebee', text: '#F44336' };
-    }
-  };
-
-  // ================= COMPONENT RENDER MÔN HỌC =================
-  const renderSubjectCard = (subject: CurriculumItem) => {
-    const statusConfig = getStatusConfig(subject.status);
-
-    return (
-      <View key={subject._id} style={styles.subjectCard}>
-        <View style={styles.subjectHeader}>
-          <View style={styles.subjectTitle}>
-            <Text style={styles.subjectName}>{subject.courseName}</Text>
-            <Text style={styles.subjectCode}>Mã: {subject.courseCode}</Text>
-          </View>
-          <View style={[styles.statusBadge, { backgroundColor: statusConfig.bg }]}>
-            <Text style={[styles.statusText, { color: statusConfig.text }]}>
-              {statusConfig.label}
-            </Text>
-          </View>
-        </View>
-
-        <View style={styles.subjectDetails}>
-          <View style={styles.detailItem}>
-            <Ionicons name="book-outline" size={14} color="#666" />
-            <Text style={styles.detailLabel}>Tín chỉ:</Text>
-            <Text style={styles.detailValue}>{subject.credits}</Text>
-          </View>
-          <View style={styles.detailItem}>
-            <Ionicons name="calendar-outline" size={14} color="#666" />
-            <Text style={styles.detailLabel}>Năm học:</Text>
-            <Text style={styles.detailValue}>{subject.academicYear}</Text>
-          </View>
-          {subject.programName && (
-            <View style={styles.detailItem}>
-              <Ionicons name="school-outline" size={14} color="#666" />
-              <Text style={styles.detailLabel}>CTĐT:</Text>
-              <Text style={styles.detailValue}>{subject.programName}</Text>
-            </View>
-          )}
-        </View>
-      </View>
-    );
-  };
+  // ---------- Render ----------
 
   if (loading) {
     return (
-      <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color="#1065db" />
-        <Text style={styles.loadingText}>Đang tải chương trình khung...</Text>
-      </View>
+      <SafeAreaView style={styles.safeContainer} edges={['top']}>
+        <AppHeader title="Chương trình học" backFallback="/tabs/AllFeaturesScreen" />
+        <View style={styles.centerBox}>
+          <ActivityIndicator size="large" color="#dee3e9" />
+          <Text style={styles.loadingText}>Đang tải chương trình học...</Text>
+        </View>
+      </SafeAreaView>
     );
   }
 
   return (
-    <View style={styles.container}>
-      <ScrollView
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
-        showsVerticalScrollIndicator={false}
-      >
-        {/* Header */}
-        <View style={styles.header}>
-          <TouchableOpacity onPress={handleBack} >
-            <Ionicons name="arrow-back" size={24} color="white" marginTop={40} />
-          </TouchableOpacity>
-          <Text style={styles.headerTitle}>Chương trình học</Text>
-          
-        </View>
+    <SafeAreaView style={styles.safeContainer} edges={['top']}>
+      <AppHeader title="Chương trình học" backFallback="/tabs/AllFeaturesScreen" />
+      <View style={styles.container}>
+        <ScrollView
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={() => {
+                setRefreshing(true);
+                load();
+              }}
+            />
+          }
+          contentContainerStyle={{ paddingBottom: 28 }}
+          showsVerticalScrollIndicator={false}
+        >
+          {error ? (
+            <View style={styles.errorBox}>
+              <Ionicons name="alert-circle" size={18} color="#a8071a" />
+              <Text style={styles.errorText}>{error}</Text>
+            </View>
+          ) : null}
 
-        {/* Thông tin tổng quan */}
-        <View style={styles.summaryContainer}>
+          {/* ===== Tiến độ ===== */}
           <View style={styles.summaryCard}>
-            <View style={styles.summaryItem}>
-              <Text style={styles.summaryNumber}>{getTotalSubjects()}</Text>
-              <Text style={styles.summaryLabel}>Tổng HP</Text>
+            <View style={styles.summaryRow}>
+              <View style={styles.summaryItem}>
+                <Text style={styles.summaryNumber}>{summary.totalCourses}</Text>
+                <Text style={styles.summaryLabel}>Học phần</Text>
+              </View>
+              <View style={styles.summaryDivider} />
+              <View style={styles.summaryItem}>
+                <Text style={styles.summaryNumber}>{summary.totalCredits}</Text>
+                <Text style={styles.summaryLabel}>Tổng TC</Text>
+              </View>
+              <View style={styles.summaryDivider} />
+              <View style={styles.summaryItem}>
+                <Text style={[styles.summaryNumber, { color: '#237804' }]}>
+                  {summary.earnedCredits}
+                </Text>
+                <Text style={styles.summaryLabel}>TC tích luỹ</Text>
+              </View>
+              <View style={styles.summaryDivider} />
+              <View style={styles.summaryItem}>
+                <Text style={[styles.summaryNumber, { color: '#d46b08' }]}>
+                  {summary.remainingCredits}
+                </Text>
+                <Text style={styles.summaryLabel}>Còn lại</Text>
+              </View>
             </View>
-            <View style={styles.summaryDivider} />
-            <View style={styles.summaryItem}>
-              <Text style={styles.summaryNumber}>{getTotalCredits()}</Text>
-              <Text style={styles.summaryLabel}>Tổng TC</Text>
-            </View>
-            <View style={styles.summaryDivider} />
-            <View style={styles.summaryItem}>
-              <Text style={[styles.summaryNumber, { color: '#4CAF50' }]}>{getCompletedCredits()}</Text>
-              <Text style={styles.summaryLabel}>TC Tích lũy</Text>
-            </View>
-          </View>
 
-          {/* Progress bar */}
-          <View style={styles.progressContainer}>
             <View style={styles.progressHeader}>
               <Text style={styles.progressLabel}>Tiến độ hoàn thành</Text>
-              <Text style={styles.progressPercent}>
-                {getTotalCredits() > 0
-                  ? Math.round((getCompletedCredits() / getTotalCredits()) * 100)
-                  : 0}%
-              </Text>
+              <Text style={styles.progressPercent}>{summary.completionRate}%</Text>
             </View>
+
+            {/* Hai lớp: đã qua (xanh) + đang học (cam) chồng lên nhau */}
             <View style={styles.progressBar}>
               <View
                 style={[
-                  styles.progressFill,
+                  styles.progressFillPending,
                   {
-                    width: getTotalCredits() > 0
-                      ? `${Math.min((getCompletedCredits() / getTotalCredits()) * 100, 100)}%`
-                      : '0%'
-                  }
+                    width: `${Math.min(
+                      summary.totalCredits > 0
+                        ? ((summary.earnedCredits +
+                          summary.inProgressCredits) /
+                          summary.totalCredits) *
+                        100
+                        : 0,
+                      100
+                    )}%`,
+                  },
+                ]}
+              />
+              <View
+                style={[
+                  styles.progressFill,
+                  { width: `${Math.min(summary.completionRate, 100)}%` },
                 ]}
               />
             </View>
+
+            {summary.inProgressCredits > 0 ? (
+              <Text style={styles.progressNote}>
+                Đang học {summary.inProgressCredits} TC — chưa tính vào tích luỹ
+              </Text>
+            ) : null}
           </View>
-        </View>
 
-        {/* Danh sách học kỳ */}
-        {sortedSemesters.length === 0 ? (
-          <View style={styles.emptyContainer}>
-            <Ionicons name="document-text-outline" size={60} color="#ccc" />
-            <Text style={styles.emptyText}>Chưa có dữ liệu học phần</Text>
-            <Text style={styles.emptySubText}>
-              Chương trình khung đang được cập nhật
-            </Text>
-          </View>
-        ) : (
-          sortedSemesters.map((semesterName) => {
-            const subjects = groupedSemesters[semesterName];
-
-            // SỬA ĐỔI: Kiểm tra xem học kỳ có nằm trong danh sách mở không
-            const isExpanded = expandedSemesters.includes(semesterName);
-
-            const semesterCredits = subjects.reduce((sum, s) => sum + (s.credits || 0), 0);
-            const completedCount = subjects.filter(s => s.status === 'completed').length;
-
-            return (
-              <View key={semesterName} style={styles.semesterCard}>
-                <TouchableOpacity
-                  style={styles.semesterHeader}
-                  onPress={() => toggleSemester(semesterName)} // SỬA ĐỔI: Gọi hàm toggle
-                  activeOpacity={0.7}
-                >
-                  <View style={styles.semesterTitleContainer}>
-                    <Text style={styles.semesterTitle}>
-                      {semesterName.includes('HK') ? `Học kỳ ${semesterName.replace('HK', '')}` : semesterName}
-                    </Text>
-                    <View style={styles.semesterStats}>
-                      <Text style={styles.statsText}>{subjects.length} HP</Text>
-                      <Text style={styles.statsText}>•</Text>
-                      <Text style={styles.statsText}>{semesterCredits} TC</Text>
-                      <Text style={styles.statsText}>•</Text>
-                      <Text style={styles.statsText}>
-                        Hoàn thành: {completedCount}/{subjects.length}
-                      </Text>
-                    </View>
-                  </View>
-                  <Ionicons
-                    name={isExpanded ? "chevron-up" : "chevron-down"}
-                    size={24}
-                    color="#1065db"
-                  />
+          {/* ===== Danh sách học kỳ ===== */}
+          {groups.length === 0 ? (
+            <View style={styles.emptyContainer}>
+              <Ionicons name="document-text-outline" size={56} color="#c3d0e4" />
+              <Text style={styles.emptyText}>Chưa có dữ liệu học phần</Text>
+              <Text style={styles.emptySubText}>
+                Chương trình khung của ngành bạn đang được cập nhật
+              </Text>
+            </View>
+          ) : (
+            <>
+              <View style={styles.listHeader}>
+                <Text style={styles.listTitle}>Lộ trình theo học kỳ</Text>
+                <TouchableOpacity onPress={expandAll}>
+                  <Text style={styles.expandAllText}>
+                    {expanded.length === groups.length ? 'Thu gọn' : 'Mở tất cả'}
+                  </Text>
                 </TouchableOpacity>
-
-                {isExpanded && (
-                  <View style={styles.semesterContent}>
-                    {subjects.map((subject) => renderSubjectCard(subject))}
-                  </View>
-                )}
               </View>
-            );
-          })
-        )}
 
-        <View style={styles.footer}>
-          <Text style={styles.footerText}>
-            © 2024 - Quản lý lộ trình học tập
-          </Text>
-        </View>
-      </ScrollView>
-    </View>
+              {groups.map(([key, list]) => {
+                const isOpen = expanded.includes(key);
+                const credits = list.reduce((s, i) => s + (Number(i.credits) || 0), 0);
+                const done = list.filter((i) => i.status === 'completed').length;
+                const allDone = done === list.length;
+
+                return (
+                  <View key={key} style={styles.semesterCard}>
+                    <TouchableOpacity
+                      style={styles.semesterHeader}
+                      onPress={() => toggle(key)}
+                      activeOpacity={0.7}
+                    >
+                      <View
+                        style={[
+                          styles.semesterDot,
+                          allDone && { backgroundColor: '#52c41a' },
+                        ]}
+                      />
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.semesterTitle}>{key}</Text>
+                        <Text style={styles.semesterStats}>
+                          {list.length} HP · {credits} TC · đã qua {done}/
+                          {list.length}
+                        </Text>
+                      </View>
+                      <Ionicons
+                        name={isOpen ? 'chevron-up' : 'chevron-down'}
+                        size={20}
+                        color="#214D8A"
+                      />
+                    </TouchableOpacity>
+
+                    {isOpen ? (
+                      <View style={styles.semesterBody}>
+                        {list.map((s) => {
+                          const ui = STATUS_UI[s.status] || STATUS_UI.not_started;
+                          return (
+                            <View
+                              key={s._id}
+                              style={[
+                                styles.subjectCard,
+                                { borderLeftColor: ui.color },
+                              ]}
+                            >
+                              <View style={styles.subjectTop}>
+                                <View style={{ flex: 1 }}>
+                                  <Text
+                                    style={styles.subjectName}
+                                    numberOfLines={2}
+                                  >
+                                    {s.courseName}
+                                  </Text>
+                                  <Text style={styles.subjectCode}>
+                                    {s.courseCode} · {s.credits} TC
+                                  </Text>
+                                </View>
+
+                                <View
+                                  style={[
+                                    styles.statusBadge,
+                                    { backgroundColor: ui.bg },
+                                  ]}
+                                >
+                                  <Ionicons
+                                    name={ui.icon}
+                                    size={12}
+                                    color={ui.color}
+                                  />
+                                  <Text
+                                    style={[
+                                      styles.statusText,
+                                      { color: ui.color },
+                                    ]}
+                                  >
+                                    {ui.label}
+                                  </Text>
+                                </View>
+                              </View>
+
+                              {s.score10 !== null ? (
+                                <View style={styles.scoreRow}>
+                                  <Text style={styles.scoreLabel}>
+                                    Điểm tổng kết
+                                  </Text>
+                                  <Text
+                                    style={[
+                                      styles.scoreValue,
+                                      { color: ui.color },
+                                    ]}
+                                  >
+                                    {formatVN(s.score10)}
+                                  </Text>
+                                  {s.gradeSemester ? (
+                                    <Text style={styles.scoreMeta}>
+                                      ({s.gradeSemester})
+                                    </Text>
+                                  ) : null}
+                                </View>
+                              ) : null}
+
+                              {s.notes ? (
+                                <Text
+                                  style={styles.subjectNote}
+                                  numberOfLines={2}
+                                >
+                                  {s.notes}
+                                </Text>
+                              ) : null}
+                            </View>
+                          );
+                        })}
+                      </View>
+                    ) : null}
+                  </View>
+                );
+              })}
+            </>
+          )}
+        </ScrollView>
+      </View>
+    </SafeAreaView>
   );
-};
-
-const styles = StyleSheet.create({
-   container: {
- 
-    backgroundColor: '#f5f6fa',
-   marginTop:-40,
-  
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: '#214D8A',
-    paddingHorizontal: 16,
-    paddingVertical: 16,
-    elevation: 4,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.2,
-    shadowRadius: 2,
-    marginTop:40,
-     
-  },
-  headerTitle: {
-    fontSize: 18,
-    fontWeight: 'bold',
-    color: '#ffffff',
-    textAlign:'center' ,
-    flex:1, 
-        marginTop:40, 
-   
-  },
-  loadingContainer: { flex: 1, justifyContent: "center", alignItems: "center", backgroundColor: "#f5f5f5" },
-  loadingText: { marginTop: 12, fontSize: 16, color: "#666" },
- 
-
- 
-  headerSubtitle: { fontSize: 14, color: "rgba(255,255,255,0.9)", marginTop: 4 },
-  summaryContainer: { padding: 16, backgroundColor: "white", marginBottom: 8 },
-  summaryCard: { flexDirection: "row", justifyContent: "space-around", alignItems: "center", backgroundColor: "#f9f9f9", borderRadius: 12, padding: 16, marginBottom: 16 },
-  summaryItem: { alignItems: "center", flex: 1 },
-  summaryNumber: { fontSize: 24, fontWeight: "bold", color: "#333" },
-  summaryLabel: { fontSize: 12, color: "#666", marginTop: 4 },
-  summaryDivider: { width: 1, height: 40, backgroundColor: "#e0e0e0" },
-  progressContainer: { padding: 4 },
-  progressHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 8 },
-  progressLabel: { fontSize: 14, color: "#666", fontWeight: "500" },
-  progressPercent: { fontSize: 16, fontWeight: "bold", color: "#4CAF50" },
-  progressBar: { height: 8, backgroundColor: "#e0e0e0", borderRadius: 4, overflow: "hidden" },
-  progressFill: { height: "100%", backgroundColor: "#4CAF50", borderRadius: 4 },
-  semesterCard: { backgroundColor: "white", margin: 16, marginBottom: 8, borderRadius: 12, elevation: 2, shadowColor: "#000", shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.1, shadowRadius: 2, overflow: "hidden" },
-  semesterHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", padding: 16, backgroundColor: "white" },
-  semesterTitleContainer: { flex: 1 },
-  semesterTitle: { fontSize: 18, fontWeight: "bold", color: "#333", marginBottom: 4 },
-  semesterStats: { flexDirection: "row", alignItems: "center", flexWrap: "wrap" },
-  statsText: { fontSize: 12, color: "#666", marginRight: 4 },
-  semesterContent: { paddingHorizontal: 16, paddingBottom: 16 },
-  subjectCard: { backgroundColor: "#f9f9f9", borderRadius: 8, padding: 12, marginBottom: 10, borderLeftWidth: 4, borderLeftColor: "#1065db" },
-  subjectHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", marginBottom: 8 },
-  subjectTitle: { flex: 1, marginRight: 8 },
-  subjectName: { fontSize: 16, fontWeight: "600", color: "#333" },
-  subjectCode: { fontSize: 12, color: "#666", marginTop: 2 },
-  statusBadge: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 12, minWidth: 90, alignItems: "center" },
-  statusText: { fontSize: 11, fontWeight: "600" },
-  subjectDetails: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
-  detailItem: { flexDirection: "row", alignItems: "center", backgroundColor: "white", paddingHorizontal: 10, paddingVertical: 5, borderRadius: 6, marginRight: 6, marginTop: 4 },
-  detailLabel: { fontSize: 12, color: "#666", marginLeft: 4, marginRight: 2 },
-  detailValue: { fontSize: 12, color: "#333", fontWeight: "500" },
-  emptyContainer: { padding: 40, alignItems: "center", justifyContent: "center" },
-  emptyText: { fontSize: 16, color: "#999", marginTop: 12, fontWeight: "500" },
-  emptySubText: { fontSize: 14, color: "#bbb", marginTop: 4 },
-  footer: { padding: 20, alignItems: "center" },
-  footerText: { fontSize: 12, color: "#999" },
-});
-
-export default CurriculumStudentScreen;
+}
